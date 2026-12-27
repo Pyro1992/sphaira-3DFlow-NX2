@@ -1,4 +1,72 @@
-# Sphaira
+# sphaira-3DFlow-NX2
+
+A fork of [Sphaira](https://github.com/NaGaa95/sphaira), the homebrew menu, for the Nintendo Switch 2. It adds a
+**Games & Emulators** tab: ports and emulators get a 3D cover flow of their own, and the homebrew list stays tidy.
+
+![The Games & Emulators tab](assets/screenshots/games_flow.jpg)
+
+Based on Sphaira 1.1.6. Everything else works as in the original.
+
+## What this fork changes
+
+### Games & Emulators tab
+
+- **Your own sorting:** open the options (`X`) of a program and set `Category` to Game or Emulator. It moves to the new
+  tab and leaves the homebrew list. Set it back to Homebrew at any time. `Choose programs` marks several at once.
+- **3D view in four styles:** Cover Flow, Ring, Shelf and Stack. Press the left stick to change it.
+- **Covers and title pictures:** looked up on Steam by the name of the program, or on
+  [SteamGridDB](https://www.steamgriddb.com) with a free API key. You can also choose a picture from the SD card, or put
+  `cover.png` and `hero.png` (or `.jpg`) next to the `.nro`. Without a picture the icon of the program is shown.
+- **Filter, order and look:** all, games or emulators; sorted by last played, name, size or most played, with favourites
+  first. Background, reflections and animations can be changed or turned off.
+
+The online search is on by default and sends the names of the marked programs to Steam (and to SteamGridDB if you
+entered a key). Turn it off with `Find pictures online` in the options of the tab.
+
+### Statistics
+
+Press `Up` on a game to see how often it was started, the total play time, the last and the longest session, and a chart
+of the last 14 days. Counting begins with the first start from this version.
+
+### Other changes
+
+- Tabs at the top of the screen that switch the menus by touch.
+- The new tab is the default right-hand menu. If you already use Sphaira, your saved choice is kept: change it in the
+  theme options.
+- The update check of Sphaira is removed, because the official update would replace this version.
+- The new texts are available in English and German.
+
+### Controls of the tab
+
+| Button | Action |
+|:--|:--|
+| `Left` / `Right` or swipe | Choose a program |
+| `A` | Launch |
+| `X` | Options |
+| `Up` | Statistics |
+| `ZL` / `ZR` | All, games, emulators |
+| Press left stick | Change the style |
+| Press right stick | Mark as favourite |
+
+### Building this fork for Switch 2
+
+This needs an `ounce-devkit` with `libounce/cmake/Switch2.cmake`, plus the dependencies listed
+[further below](#building-from-source).
+
+```sh
+git clone https://github.com/Pyro1992/sphaira-3DFlow-NX2.git
+cd sphaira-3DFlow-NX2
+cmake -B build-switch2 -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build build-switch2 --parallel
+```
+
+Please report problems with the changes above in the issues of this fork, not to the authors of Sphaira.
+
+---
+
+The rest of this page is the original readme of Sphaira.
+
+## Sphaira
 
 A homebrew menu for the Nintendo Switch.
 
@@ -154,3 +222,7 @@ The output will be found in `build/<preset>/sphaira.nro`. Add `--send` to send i
 - [nx-versions](https://github.com/16BitWonder/nx-versions)
 - [NX-Update-Checker](https://github.com/16BitWonder/NX-Update-Checker)
 - Everyone who has contributed to this project!
+
+---
+
+The changes of this fork were created with help from AI (Claude) to speed up development.
