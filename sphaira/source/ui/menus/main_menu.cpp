@@ -54,7 +54,25 @@
 namespace sphaira::ui::menu::main {
 namespace {
 
-constexpr const char* GITHUB_URL{"https://api.github.com/repos/NaGaa95/sphaira/releases/latest"};
+constexpr const char* GITHUB_URL{"https://api.github.com/repos/Pyro1992/sphaira-3DFlow-NX2/releases/latest"};
+
+// the release tags of this fork: v<sphaira version>-3dflow.<revision>.
+constexpr u32 FORK_REVISION{1};
+
+// 0 when the tag is not one of this fork.
+auto GetForkRevision(std::string_view tag) -> u32 {
+    constexpr std::string_view marker{"-3dflow."};
+    const auto pos = tag.find(marker);
+    return pos == std::string_view::npos ? 0 : static_cast<u32>(std::strtoul(std::string{tag.substr(pos + marker.size())}.c_str(), nullptr, 10));
+}
+
+// a newer sphaira version, or the same one with a newer revision of the fork.
+auto IsForkUpdate(const char* tag) -> bool {
+    const auto current = App::GetVersionFromString(APP_VERSION);
+    const auto offered = App::GetVersionFromString(tag);
+    const auto revision = GetForkRevision(tag);
+    return revision && (offered > current || (offered == current && revision > FORK_REVISION));
+}
 constexpr fs::FsPath CACHE_PATH{"/switch/sphaira/cache/sphaira_latest.json"};
 
 // paths where sphaira can be installed, used when updating
@@ -625,8 +643,7 @@ auto GetMenuMenuEntries() -> std::span<const MiscMenuEntry> {
 }
 
 MainMenu::MainMenu() {
-    // the update of the official release would replace this build, which has
-    // the games menu: so it is not looked for.
+    CheckForUpdates(false);
 
     this->SetActions(
         std::make_pair(Button::START, Action{[](){
@@ -749,6 +766,18 @@ MainMenu::MainMenu() {
             },  i18n::get("advanced_options_info",
                     "Change the advanced options. "
                     "Please view the info boxes to better understand each option."));
+
+            // Keep update controls in the main options list, directly below
+            // Advanced Options (not inside its submenu).
+            if (m_update_state == UpdateState::Update) {
+                options->Add<SidebarEntryCallback>("Update available: "_i18n + m_update_version, [this](){
+                    ShowUpdateInfo();
+                }, true, "View the changelog and install the available update."_i18n);
+            }
+
+            options->Add<SidebarEntryCallback>("Check for Updates"_i18n, [this](){
+                CheckForUpdates(true);
+            }, true, "Check for Sphaira updates and view the changelog."_i18n);
         }}
     ));
 
@@ -845,7 +874,7 @@ auto MainMenu::ParseUpdateMetadata(const fs::FsPath& path) -> bool {
     m_update_description = LocalizeReleaseNotes(body, m_update_version);
     m_update_url.clear();
 
-    if (!App::IsVersionNewer(APP_VERSION, version)) {
+    if (!IsForkUpdate(version)) {
         m_update_state = UpdateState::None;
         return true;
     }
@@ -874,10 +903,7 @@ auto MainMenu::ParseUpdateMetadata(const fs::FsPath& path) -> bool {
         const bool sphaira_asset = lower_name.find("sphaira") != std::string::npos;
         int score{};
         if (EndsWithCaseInsensitive(name, ".nro")) {
-            // the Switch 2 build is only released in sphaira.zip.
-            if (platform::IsSwitch2) {
-                continue;
-            }
+            // this fork releases the Switch 2 build as sphaira.nro.
             score = sphaira_asset ? 4 : 3;
         } else if (EndsWithCaseInsensitive(name, ".zip")) {
             score = sphaira_asset ? 2 : 1;

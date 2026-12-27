@@ -3573,6 +3573,10 @@ App::~App() {
 
 auto App::GetVersionFromString(const char* str) -> u32 {
     u32 major{}, minor{}, macro{};
+    // release tags start with a v.
+    if (*str == 'v' || *str == 'V') {
+        str++;
+    }
     std::sscanf(str, "%u.%u.%u", &major, &minor, &macro);
     return MAKEHOSVERSION(major, minor, macro);
 }

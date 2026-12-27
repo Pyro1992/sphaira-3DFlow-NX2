@@ -52,7 +52,7 @@ of the last 14 days. Counting begins with the first start from this version.
 - Tabs at the top of the screen that switch the menus by touch.
 - The new tab is the default right-hand menu. If you already use Sphaira, your saved choice is kept: change it in the
   theme options.
-- The update check of Sphaira is removed, because the official update would replace this version.
+- The update check looks at the releases of this repository, so an update never replaces it with the official version.
 - The new texts are available in English and German.
 
 ### Controls of the tab
