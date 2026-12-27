@@ -6,8 +6,10 @@
 #include "image.hpp"
 #include "option.hpp"
 #include "swkbd.hpp"
+#include "ui/game_match.hpp"
 #include "ui/list.hpp"
 #include "ui/nvg_util.hpp"
+#include "ui/popup_list.hpp"
 #include "ui/progress_box.hpp"
 #include "ui/widget.hpp"
 
@@ -38,7 +40,7 @@ enum class SearchError {
 
 struct SearchState {
     SearchError error{SearchError::None};
-    std::string match_name;
+    std::vector<game_match::Game> games; // the chosen one or best match comes first.
     std::vector<std::string> urls;
     std::vector<std::vector<u8>> icons;
     size_t next_url_index{};
@@ -97,7 +99,7 @@ public:
     void Draw(NVGcontext* vg, Theme* theme) override {
         DrawElement(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, ThemeEntryID_BACKGROUND);
         gfx::drawText(vg, 70.f, 55.f, 28.f, theme->GetColour(ThemeEntryID_TEXT), (m_state->kind == Kind::Icon ? "Choose an Icon"_i18n : "Choose a Picture"_i18n).c_str(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        const auto match_text = m_title == m_state->match_name ? m_state->match_name : m_title + "  →  " + m_state->match_name;
+        const auto match_text = m_title == m_state->games.front().name ? m_state->games.front().name : m_title + "  →  " + m_state->games.front().name;
         gfx::drawText(vg, 1210.f, 55.f, 18.f, theme->GetColour(ThemeEntryID_TEXT_INFO), match_text.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         gfx::drawRect(vg, 30.f, 86.f, 1220.f, 1.f, theme->GetColour(ThemeEntryID_LINE));
         gfx::drawRect(vg, 30.f, 646.f, 1220.f, 1.f, theme->GetColour(ThemeEntryID_LINE));
@@ -161,7 +163,7 @@ private:
 
         const auto previous_count = m_state->icons.size();
         App::Push<ProgressBox>(
-            0, "Loading more SteamGridDB icons"_i18n, m_state->match_name,
+            0, "Loading more SteamGridDB icons"_i18n, m_state->games.front().name,
             [state = m_state](auto pbox) -> Result {
                 R_TRY(DownloadIconBatch(pbox, *state));
                 return pbox->ShouldExitResult();
@@ -194,31 +196,6 @@ auto GetResponseError(const curl::ApiResult& result) -> SearchError {
         return SearchError::NotFound;
     }
     return SearchError::None;
-}
-
-auto ParseFirstGame(const std::vector<u8>& data, s64& id, std::string& name) -> bool {
-    auto doc = yyjson_read(reinterpret_cast<const char*>(data.data()), data.size(), YYJSON_READ_NOFLAG);
-    if (!doc) {
-        return false;
-    }
-    ON_SCOPE_EXIT(yyjson_doc_free(doc));
-
-    auto root = yyjson_doc_get_root(doc);
-    auto games = root ? yyjson_obj_get(root, "data") : nullptr;
-    auto game = games && yyjson_is_arr(games) ? yyjson_arr_get_first(games) : nullptr;
-    if (!game || !yyjson_is_obj(game)) {
-        return false;
-    }
-
-    auto id_value = yyjson_obj_get(game, "id");
-    auto name_value = yyjson_obj_get(game, "name");
-    if (!yyjson_is_int(id_value) || !yyjson_is_str(name_value)) {
-        return false;
-    }
-
-    id = yyjson_get_sint(id_value);
-    name.assign(yyjson_get_str(name_value), yyjson_get_len(name_value));
-    return id > 0 && !name.empty();
 }
 
 void AppendUrls(const std::vector<u8>& data, std::vector<std::string>& urls, std::unordered_set<std::string>& seen) {
@@ -291,32 +268,44 @@ auto DownloadIconBatch(ProgressBox* pbox, SearchState& state) -> Result {
     R_SUCCEED();
 }
 
-auto FetchIcons(ProgressBox* pbox, const std::string& api_key, const std::string& title, SearchState& state) -> Result {
+auto FetchGames(ProgressBox* pbox, const std::string& api_key, const std::string& title, SearchState& state) -> Result {
     pbox->NewTransfer("Searching for matching titles"_i18n);
 
-    const auto search_url = "https://www.steamgriddb.com/api/v2/search/autocomplete/" + curl::EscapeString(title);
-    const auto search = curl::Api().ToMemory(
-        curl::Url{search_url},
-        curl::Bearer{api_key},
-        curl::StopToken{pbox->GetToken()},
-        curl::OnProgress{pbox->OnDownloadProgressCallback()}
-    );
-    state.error = GetResponseError(search);
-    if (state.error != SearchError::None) {
-        R_SUCCEED();
+    int index = -1;
+    for (const auto& query : game_match::Queries(title)) {
+        const auto search_url = "https://www.steamgriddb.com/api/v2/search/autocomplete/" + curl::EscapeString(query);
+        const auto search = curl::Api().ToMemory(
+            curl::Url{search_url},
+            curl::Bearer{api_key},
+            curl::StopToken{pbox->GetToken()},
+            curl::OnProgress{pbox->OnDownloadProgressCallback()}
+        );
+        state.error = GetResponseError(search);
+        if (state.error != SearchError::None) {
+            R_SUCCEED();
+        }
+        game_match::Append(reinterpret_cast<const char*>(search.data.data()), search.data.size(), state.games);
+        index = game_match::Pick(state.games, title);
+        if (index >= 0) {
+            break;
+        }
     }
 
-    s64 game_id{};
-    if (!ParseFirstGame(search.data, game_id, state.match_name)) {
+    if (state.games.empty()) {
         state.error = SearchError::NotFound;
-        R_SUCCEED();
+    } else if (index > 0) {
+        std::rotate(state.games.begin(), state.games.begin() + index, state.games.begin() + index + 1);
     }
+    R_SUCCEED();
+}
 
-    pbox->SetTitle(state.match_name);
+// of the first game in the list.
+auto FetchIcons(ProgressBox* pbox, const std::string& api_key, SearchState& state) -> Result {
+    pbox->SetTitle(state.games.front().name);
     pbox->NewTransfer("Loading available icons"_i18n);
 
     const std::string api = "https://www.steamgriddb.com/api/v2/";
-    const auto game = std::to_string(game_id);
+    const auto game = std::to_string(state.games.front().id);
     std::vector<std::string> urls;
     if (state.kind == Kind::Cover) {
         urls.emplace_back(api + "grids/game/" + game + "?dimensions=600x900&types=static&mimes=image/png,image/jpeg");
@@ -380,6 +369,26 @@ void ShowSearchError(SearchError error) {
     }
 }
 
+void ShowIcons(const std::shared_ptr<SearchState>& state, const std::string& api_key, const std::string& title, const IconCallback& callback) {
+    App::Push<ProgressBox>(
+        0, "Searching SteamGridDB"_i18n, title,
+        [state, api_key](auto pbox) -> Result {
+            R_TRY(FetchIcons(pbox, api_key, *state));
+            return pbox->ShouldExitResult();
+        },
+        [state, title, callback](Result rc) {
+            if (R_FAILED(rc)) {
+                return;
+            }
+            if (state->error != SearchError::None) {
+                ShowSearchError(state->error);
+                return;
+            }
+            App::Push<IconGrid>(title, state, callback);
+        }
+    );
+}
+
 } // namespace
 
 auto NormalizeIcon(std::span<const u8> icon) -> std::vector<u8> {
@@ -415,10 +424,10 @@ void ShowIconPicker(const std::string& title, const IconCallback& callback, Kind
     App::Push<ProgressBox>(
         0, "Searching SteamGridDB"_i18n, title,
         [state, api_key, title](auto pbox) -> Result {
-            R_TRY(FetchIcons(pbox, api_key, title, *state));
+            R_TRY(FetchGames(pbox, api_key, title, *state));
             return pbox->ShouldExitResult();
         },
-        [state, title, callback](Result rc) {
+        [state, api_key, title, callback](Result rc) {
             if (R_FAILED(rc)) {
                 return;
             }
@@ -426,7 +435,20 @@ void ShowIconPicker(const std::string& title, const IconCallback& callback, Kind
                 ShowSearchError(state->error);
                 return;
             }
-            App::Push<IconGrid>(title, state, callback);
+            if (state->games.size() == 1) {
+                ShowIcons(state, api_key, game_match::Label(state->games.front()), callback);
+                return;
+            }
+            PopupList::Items items;
+            for (const auto& game : state->games) {
+                items.emplace_back(game_match::Label(game));
+            }
+            App::Push<PopupList>("Which game?"_i18n, items, [state, api_key, callback](auto index) {
+                if (index && *index >= 0 && *index < static_cast<s64>(state->games.size())) {
+                    std::swap(state->games.front(), state->games[*index]);
+                    ShowIcons(state, api_key, game_match::Label(state->games.front()), callback);
+                }
+            });
         }
     );
 }

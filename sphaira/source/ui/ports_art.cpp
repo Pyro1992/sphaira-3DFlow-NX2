@@ -1,5 +1,6 @@
 #include "ui/ports_art.hpp"
 #include "ui/boxart.hpp"
+#include "ui/game_match.hpp"
 #include "ui/steamgriddb_icon.hpp"
 
 #include "defines.hpp"
@@ -102,8 +103,8 @@ struct Json {
     yyjson_doc* doc;
 };
 
-// the id of the entry with that very name, or of the first one.
-auto FindId(const std::vector<u8>& data, const char* list, const std::string& name, bool exact) -> s64 {
+// the id of the entry with that very name.
+auto FindId(const std::vector<u8>& data, const char* list, const std::string& name) -> s64 {
     const Json json{data};
     const auto array = json.Array(list);
     if (!array) {
@@ -111,7 +112,6 @@ auto FindId(const std::vector<u8>& data, const char* list, const std::string& na
     }
 
     const auto wanted = Plain(name);
-    s64 first{};
     size_t i, count;
     yyjson_val* e;
     yyjson_arr_foreach(array, i, count, e) {
@@ -123,11 +123,8 @@ auto FindId(const std::vector<u8>& data, const char* list, const std::string& na
         if (Plain(yyjson_get_str(title)) == wanted) {
             return yyjson_get_sint(id);
         }
-        if (!first) {
-            first = yyjson_get_sint(id);
-        }
     }
-    return exact ? 0 : first;
+    return 0;
 }
 
 auto FirstUrl(const std::vector<u8>& data) -> std::string {
@@ -179,21 +176,34 @@ void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
 
     if (const auto key = steamgriddb::GetApiKey(); !key.empty()) {
         const std::string api = "https://www.steamgriddb.com/api/v2/";
-        const auto search = Get(api + "search/autocomplete/" + curl::EscapeString(s.name), key, stop);
-        out.answered |= Good(search);
-        if (Good(search)) {
-            if (const auto id = FindId(search.data, "data", s.name, s.emulator)) {
-                const auto game = std::to_string(id);
-                if (!cover) {
-                    const auto r = Get(api + "grids/game/" + game + "?dimensions=600x900&types=static&mimes=image/png,image/jpeg", key, stop);
-                    cover = Good(r) && FetchTo(s, "cover", FirstUrl(r.data), stop);
-                    out.found |= cover;
-                }
-                if (!hero) {
-                    const auto r = Get(api + "heroes/game/" + game + "?types=static&mimes=image/png,image/jpeg", key, stop);
-                    hero = Good(r) && FetchTo(s, "hero", FirstUrl(r.data), stop);
-                    out.found |= hero;
-                }
+        std::vector<game_match::Game> games;
+        int index = -1;
+        for (const auto& query : game_match::Queries(s.name)) {
+            const auto search = Get(api + "search/autocomplete/" + curl::EscapeString(query), key, stop);
+            out.answered |= Good(search);
+            if (Good(search)) {
+                game_match::Append(reinterpret_cast<const char*>(search.data.data()), search.data.size(), games);
+                index = game_match::Pick(games, s.name);
+            }
+            if (index >= 0) {
+                break;
+            }
+        }
+        // the first one may be spelled a bit differently, but not if the year matters.
+        if (index < 0 && !games.empty() && !s.emulator && !boxart::SplitYear(s.name).second) {
+            index = 0;
+        }
+        if (index >= 0) {
+            const auto game = std::to_string(games[index].id);
+            if (!cover) {
+                const auto r = Get(api + "grids/game/" + game + "?dimensions=600x900&types=static&mimes=image/png,image/jpeg", key, stop);
+                cover = Good(r) && FetchTo(s, "cover", FirstUrl(r.data), stop);
+                out.found |= cover;
+            }
+            if (!hero) {
+                const auto r = Get(api + "heroes/game/" + game + "?types=static&mimes=image/png,image/jpeg", key, stop);
+                hero = Good(r) && FetchTo(s, "hero", FirstUrl(r.data), stop);
+                out.found |= hero;
             }
         }
     }
@@ -211,7 +221,7 @@ void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
         const auto search = Get("https://store.steampowered.com/api/storesearch/?l=english&cc=US&term=" + curl::EscapeString(s.name), {}, stop);
         out.answered |= Good(search);
         if (Good(search)) {
-            if (const auto id = FindId(search.data, "items", s.name, true)) {
+            if (const auto id = FindId(search.data, "items", s.name)) {
                 const auto base = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + std::to_string(id) + "/";
                 if (!cover) {
                     out.found |= FetchTo(s, "cover", base + "library_600x900_2x.jpg", stop) || FetchTo(s, "cover", base + "library_600x900.jpg", stop);
@@ -288,7 +298,12 @@ auto SearchName(const std::string& name) -> std::string {
         {"switchwaker", "The Legend of Zelda: The Wind Waker"},
         {"yoshisisland", "Super Mario World 2: Yoshi's Island"},
         {"donkeykongcountry2", "Donkey Kong Country 2: Diddy's Kong Quest"},
-        {"nfsmw", "Need for Speed: Most Wanted"},
+        // with the year, where a newer game has the same name.
+        {"nfsmw", "Need for Speed: Most Wanted (2005)"},
+        {"nfsmostwanted", "Need for Speed: Most Wanted (2005)"},
+        {"needforspeedmostwanted", "Need for Speed: Most Wanted (2005)"},
+        {"needforspeedmostwanted2005", "Need for Speed: Most Wanted (2005)"},
+        {"godofwar", "God of War (2005)"},
         {"re3", "Grand Theft Auto III"},
         {"revc", "Grand Theft Auto: Vice City"},
     };
