@@ -3,6 +3,7 @@
 #include "fs.hpp"
 #include "ui/flow.hpp"
 #include "ui/game_info.hpp"
+#include "ui/search_name.hpp"
 #include "utils/thread.hpp"
 #include <atomic>
 #include <memory>
@@ -47,8 +48,6 @@ auto ArtPath(const fs::FsPath& nro, const char* what) -> fs::FsPath;
 auto SaveArt(const fs::FsPath& nro, const char* what, std::span<const u8> data) -> bool;
 void DeleteArt(const fs::FsPath& nro);
 auto HasArt(const fs::FsPath& nro, const char* what) -> bool;
-// "Dusklight NX v1.2" -> "The Legend of Zelda Twilight Princess".
-auto SearchName(const std::string& name) -> std::string;
 
 // one thread that works through jobs, the results are taken by the ui.
 struct Loader {

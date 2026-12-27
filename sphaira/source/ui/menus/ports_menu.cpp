@@ -13,6 +13,7 @@
 #include "log.hpp"
 #include "minIni.h"
 #include "platform.hpp"
+#include "swkbd.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -305,8 +306,27 @@ void Menu::DeleteImage(flow::Case& images) {
     DeleteImage(images.reflection);
 }
 
+// the name that the user typed in, or the one the program has.
+auto Menu::SearchNameOf(const Entry& e) const -> std::string {
+    char typed[256]{};
+    ini_gets(e.nro.path, "search", "", typed, sizeof(typed), App::PLAYLOG_PATH);
+    return ports_art::SearchName(typed[0] ? std::string{typed} : std::string{e.nro.GetName()});
+}
+
+void Menu::SearchAgain() {
+    if (const auto e = Current()) {
+        const auto path = e->nro.path;
+        ports_art::DeleteArt(path);
+        ini_putl(path, "art", 0, App::PLAYLOG_PATH);
+        e->art_checked = false;
+        ForgetPictures(path);
+        App::Notify(IsOnline() ? "Searching for pictures"_i18n : "No Internet"_i18n);
+        App::PopToMenu();
+    }
+}
+
 auto Menu::SourceOf(const Entry& e) const -> ports_art::Source {
-    return {e.nro.path, ports_art::SearchName(e.nro.GetName()), e.nro.icon_size, e.nro.icon_offset, e.nro.hbini.kind == NroKind::Emulator};
+    return {e.nro.path, SearchNameOf(e), e.nro.icon_size, e.nro.icon_offset, e.nro.hbini.kind == NroKind::Emulator};
 }
 
 void Menu::Reload() {
@@ -659,7 +679,7 @@ void Menu::DisplayPictureOptions() {
     const auto online = [this](const char* what, steamgriddb::Kind kind) {
         return [this, what, kind](){
             if (const auto e = Current()) {
-                steamgriddb::ShowIconPicker(ports_art::SearchName(e->nro.GetName()), [this, what](std::vector<u8> data) {
+                steamgriddb::ShowIconPicker(SearchNameOf(*e), [this, what](std::vector<u8> data) {
                     SetPicture(what, data);
                 }, kind);
             }
@@ -686,16 +706,19 @@ void Menu::DisplayPictureOptions() {
         "Best is 600x900. A picture named cover.png or cover.jpg in the folder of the program is used as well."_i18n);
     options->Add<SidebarEntryCallback>("Title picture from the SD card"_i18n, file("hero"),
         "Best is 1920x620 or 1920x1080. A picture named hero.png or hero.jpg in the folder of the program is used as well."_i18n);
-    options->Add<SidebarEntryCallback>("Search again"_i18n, [this](){
+    options->Add<SidebarEntryCallback>("Name for the search"_i18n, [this](){
         if (const auto e = Current()) {
-            const auto path = e->nro.path;
-            ports_art::DeleteArt(path);
-            ini_putl(path, "art", 0, App::PLAYLOG_PATH);
-            e->art_checked = false;
-            ForgetPictures(path);
-            App::Notify(IsOnline() ? "Searching for pictures"_i18n : "No Internet"_i18n);
-            App::PopToMenu();
+            std::string name;
+            const auto now = SearchNameOf(*e);
+            if (R_SUCCEEDED(swkbd::ShowText(name, "Name for the search"_i18n.c_str(), "Name of the game, with the year if there are several"_i18n.c_str(), now.c_str(), 0, 200))) {
+                // empty: the program's own name again.
+                ini_puts(e->nro.path, "search", name.empty() ? nullptr : name.c_str(), App::PLAYLOG_PATH);
+                SearchAgain();
+            }
         }
+    }, "If the wrong game or none is found: type its full name, like Need for Speed: Most Wanted (2005). Searches for new pictures and a new description."_i18n);
+    options->Add<SidebarEntryCallback>("Search again"_i18n, [this](){
+        SearchAgain();
     }, "Removes the pictures of this program and searches for new ones."_i18n);
     options->Add<SidebarEntryCallback>("Remove pictures"_i18n, [this](){
         if (const auto e = Current()) {
@@ -844,9 +867,9 @@ void Menu::StepPictures() {
         if (got.found) {
             ForgetPictures(got.path);
         } else if (got.answered) {
-            // remembered, until there is a key to search better with. (1 and 2 are
-            // from before the Libretro collection was searched, 3 is the user's choice)
-            ini_putl(got.path, "art", steamgriddb::GetApiKey().empty() ? 4 : 5, App::PLAYLOG_PATH);
+            // remembered, until there is a key to search better with. (1, 2, 4 and 5
+            // are from searches that found less, 3 is the user's choice)
+            ini_putl(got.path, "art", steamgriddb::GetApiKey().empty() ? 6 : 7, App::PLAYLOG_PATH);
         }
     }
 
@@ -904,7 +927,7 @@ void Menu::StepPictures() {
             next->art_checked = true;
             const auto before = ini_getl(next->nro.path, "art", 0, App::PLAYLOG_PATH);
             const auto has_key = !steamgriddb::GetApiKey().empty(); // (read here, not by the thread first)
-            if (before < 3 || (before == 4 && has_key)) {
+            if (before < 3 || before == 4 || before == 5 || (before == 6 && has_key)) {
                 m_fetcher.Start(ports_art::Job::Fetch, SourceOf(*next));
             }
         }

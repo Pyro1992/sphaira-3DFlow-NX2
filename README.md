@@ -25,6 +25,8 @@ The online search is on by default and sends the names of the marked programs to
 entered a key). Covers of the Libretro collection are downloaded from GitHub,
 and opening the info page searches Wikipedia. Turn it off with `Find pictures online` in the options of the tab.
 
+If the wrong game or none is found, type its full name under `Pictures`, `Name for the search`.
+
 ### Info page
 
 Press `Down` (or touch `Info`) for the year, the play time and a description of the game. The text comes from Wikipedia in

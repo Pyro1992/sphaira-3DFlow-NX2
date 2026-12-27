@@ -98,6 +98,8 @@ private:
     void StepPictures();
     void DeleteImage(int& image);
     void DeleteImage(flow::Case& images);
+    auto SearchNameOf(const Entry& e) const -> std::string;
+    void SearchAgain();
     auto SourceOf(const Entry& e) const -> ports_art::Source;
     auto FindHero(const fs::FsPath& path) -> Hero*;
     auto Count() const -> s64 { return m_shown.size(); }
