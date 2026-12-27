@@ -38,10 +38,14 @@ If the wrong game or none is found, type its full name under `Pictures`, `Name f
 Press `Down` (or touch `Info`) for the year, the play time and a description of the game. The text comes from Wikipedia in
 the language of the console, or in English if there is none, and is kept on the SD card.
 
+![The info page](assets/screenshots/info_page.jpg)
+
 ### Statistics
 
 Press `Up` on a game to see how often it was started, the total play time, the last and the longest session, and a chart
 of the last 14 days. Counting begins with the first start from this version.
+
+![The statistics of a game](assets/screenshots/statistics.jpg)
 
 ### Other changes
 
