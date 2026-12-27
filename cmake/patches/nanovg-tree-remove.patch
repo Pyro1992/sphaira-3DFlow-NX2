@@ -1,0 +1,13 @@
+diff --git a/source/framework/CIntrusiveTree.cpp b/source/framework/CIntrusiveTree.cpp
+index 9f21b63..075f707 100644
+--- a/source/framework/CIntrusiveTree.cpp
++++ b/source/framework/CIntrusiveTree.cpp
+@@ -192,7 +192,7 @@ void CIntrusiveTreeBase::remove(N* node)
+     }
+     else
+     {
+-        child  = node->left() ? node->right() : node->left();
++        child  = node->left() ? node->left() : node->right();
+         parent = node->getParent();
+         color  = node->getColor();
+ 
