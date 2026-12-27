@@ -68,6 +68,15 @@ struct StatsCard {
 // t: from 0 to 1 as it opens. cover: made by MakeCover.
 void DrawStats(NVGcontext* vg, const StatsCard& card, int cover, const NVGcolor& accent, float t);
 inline constexpr float STATS_X = 120.f, STATS_Y = 104.f, STATS_W = 1040.f, STATS_H = 526.f;
+
+// the page about a game, over the whole stage.
+struct InfoPage {
+    std::string name{}, sub{}, heading{}, text{}, credit{}, launch{};
+    std::vector<std::string> facts{};
+};
+// picture: the image behind it, may be empty.
+void DrawInfo(NVGcontext* vg, const InfoPage& page, const Backdrop& picture, int cover, const NVGcolor& accent, float t, float time);
+inline constexpr float INFO_LAUNCH_X = 80.f, INFO_LAUNCH_Y = 492.f, INFO_LAUNCH_W = 240.f, INFO_LAUNCH_H = 56.f;
 // where in the row the chosen one is.
 void DrawPosition(NVGcontext* vg, float pos, int count, const NVGcolor& accent);
 

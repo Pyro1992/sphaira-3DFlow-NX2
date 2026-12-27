@@ -2,6 +2,7 @@
 
 #include "fs.hpp"
 #include "ui/flow.hpp"
+#include "ui/game_info.hpp"
 #include "utils/thread.hpp"
 #include <atomic>
 #include <memory>
@@ -12,7 +13,7 @@
 // The pictures of the "Games & Emulators" menu: a tall cover and a wide title
 // picture for each program. They are looked for next to the nro, then in
 // sphaira's own folder, and can be fetched from SteamGridDB, the
-// Libretro collection or Steam.
+// Libretro collection or Steam. The description is from Wikipedia.
 namespace sphaira::ui::ports_art {
 
 struct Source {
@@ -21,9 +22,11 @@ struct Source {
     u64 icon_size{};
     u64 icon_offset{};
     bool emulator{};
+    std::string lang{};    // of the description.
+    bool online{};         // it may be searched for.
 };
 
-enum class Job { Cover, Hero, Fetch };
+enum class Job { Cover, Hero, Fetch, Info };
 
 struct Loaded {
     Job job{};
@@ -35,6 +38,7 @@ struct Loaded {
     // Job::Fetch: something new is in the folder / the search worked but had nothing.
     bool found{};
     bool answered{};
+    game_info::Info info{};
 };
 
 // where a picture of its own goes: "cover" or "hero". the user's files next to

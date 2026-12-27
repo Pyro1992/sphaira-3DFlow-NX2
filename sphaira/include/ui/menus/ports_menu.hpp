@@ -78,6 +78,8 @@ private:
     void Move(int step);
     void Start();
     void ShowStats(bool show);
+    void ShowInfo(bool show);
+    auto MakeInfo(const Entry& e) -> flow::InfoPage;
     auto MakeStats(const Entry& e) const -> flow::StatsCard;
     void SetFilter(int filter);
     void UpdateActions();
@@ -113,6 +115,7 @@ private:
 
     flow::Stage m_stage{};
     flow::Pills m_filter_pills{};
+    flow::Pills m_info_pill{};
     flow::Case m_placeholder{};
     NVGcolor m_accent{nvgRGB(110, 150, 220)};
 
@@ -126,6 +129,11 @@ private:
     float m_launch_wait{};
     bool m_stats{};
     float m_stats_fade{};
+    bool m_info{};
+    float m_info_fade{};
+    fs::FsPath m_text_path{}; // whose description that is.
+    bool m_text_answered{};
+    game_info::Info m_text{};
     u64 m_last_tick{};
 
     // images that the gpu may still be using for a few frames.
@@ -151,6 +159,7 @@ private:
     // last, so that their threads have finished before the rest goes.
     ports_art::Loader m_loader{};
     ports_art::Loader m_fetcher{};
+    ports_art::Loader m_reader{};
 };
 
 } // namespace sphaira::ui::menu::ports

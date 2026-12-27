@@ -155,6 +155,7 @@ Menu::Menu(u32 flags) : MenuBase{"Games & Emulators"_i18n, flags} {
 
 Menu::~Menu() {
     m_loader.Stop();
+    m_reader.Stop();
     m_fetcher.Stop();
     auto vg = App::GetVg();
     for (auto& e : m_entries) {
@@ -189,9 +190,53 @@ void Menu::ShowStats(bool show) {
     show = show && Current() && !m_stage.IsLaunching();
     if (show != m_stats) {
         m_stats = show;
+        m_info = m_info && !show;
         PlayFocus();
         UpdateActions();
     }
+}
+
+void Menu::ShowInfo(bool show) {
+    show = show && Current() && !m_stage.IsLaunching();
+    if (show != m_info) {
+        m_info = show;
+        m_stats = m_stats && !show;
+        if (show && !m_text_answered) {
+            m_text_path = {}; // another try.
+        }
+        PlayFocus();
+        UpdateActions();
+    }
+}
+
+auto Menu::MakeInfo(const Entry& e) -> flow::InfoPage {
+    flow::InfoPage page;
+    page.name = e.nro.GetName();
+    page.sub = Details(e);
+    page.launch = "Launch"_i18n;
+    const auto& stats = e.nro.hbini.stats;
+    const auto loaded = m_text_path == e.nro.path;
+    if (loaded && m_text.year) {
+        page.facts.emplace_back(std::to_string(m_text.year));
+    }
+    if (stats.seconds) {
+        page.facts.emplace_back("Play time"_i18n + ": " + FormatSpan(stats.seconds));
+    }
+    if (stats.launches) {
+        page.facts.emplace_back("Times started"_i18n + ": " + std::to_string(stats.launches));
+    }
+    if (loaded && !m_text.text.empty()) {
+        page.text = m_text.text;
+        page.heading = m_text.heading;
+        page.credit = "Wikipedia (" + m_text.lang + "), CC BY-SA 4.0";
+    } else if (loaded && m_text_answered) {
+        page.text = "There is no description for this program."_i18n;
+    } else if (loaded) {
+        page.text = IsOnline() && m_auto_art.Get() ? "The description could not be loaded."_i18n : "The description is loaded as soon as there is Internet and the online search is on."_i18n;
+    } else {
+        page.text = "Searching for a description"_i18n;
+    }
+    return page;
 }
 
 auto Menu::MakeStats(const Entry& e) const -> flow::StatsCard {
@@ -345,8 +390,9 @@ void Menu::UpdateActions() {
         SetAction(Button::A, Action{"Launch"_i18n, [this](){ Start(); }});
         SetAction(Button::R3, Action{e->star ? "Unstar"_i18n : "Star"_i18n, [this](){ ToggleStar(); }});
         SetAction(Button::UP, Action{m_stats ? "Close"_i18n : "Statistics"_i18n, [this](){ ShowStats(!m_stats); }});
-        if (m_stats) {
-            SetAction(Button::B, Action{"", [this](){ ShowStats(false); }});
+        SetAction(Button::DOWN, Action{m_info ? "Close"_i18n : "Info"_i18n, [this](){ ShowInfo(!m_info); }});
+        if (m_stats || m_info) {
+            SetAction(Button::B, Action{"", [this](){ m_stats ? ShowStats(false) : ShowInfo(false); }});
         } else {
             RemoveAction(Button::B);
         }
@@ -354,8 +400,9 @@ void Menu::UpdateActions() {
         SetSubHeading(std::to_string(m_index + 1) + " / " + std::to_string(Count()));
     } else {
         SetAction(Button::A, Action{"Choose programs"_i18n, [this](){ PickPrograms(); }});
-        m_stats = false;
+        m_stats = m_info = false;
         RemoveAction(Button::R3);
+        RemoveAction(Button::DOWN);
         RemoveAction(Button::UP);
         RemoveAction(Button::B);
         SetTitleSubHeading("");
@@ -406,6 +453,7 @@ void Menu::Start() {
         return;
     }
     ShowStats(false);
+    ShowInfo(false);
     m_stage.MoveTo(m_index, true);
     m_stage.Launch();
     m_launch_wait = 0.f;
@@ -700,7 +748,7 @@ void Menu::DisplayViewOptions() {
 
     options->Add<SidebarEntryBool>("Find pictures online"_i18n, m_auto_art.Get(), [this](bool& enable){
         m_auto_art.Set(enable);
-    }, "Searches the Libretro cover collection and Steam, and SteamGridDB if an API key was entered, for the names of these programs."_i18n);
+    }, "Searches the Libretro cover collection and Steam, and SteamGridDB if an API key was entered, for the names of these programs. Descriptions come from Wikipedia."_i18n);
 }
 
 void Menu::SetPicture(const char* what, std::span<const u8> data) {
@@ -719,6 +767,7 @@ void Menu::SetPicture(const char* what, std::span<const u8> data) {
 }
 
 void Menu::ForgetPictures(const fs::FsPath& path) {
+    m_text_path = {}; // read again.
     m_loader.Stop();
     for (auto& e : m_entries) {
         if (e.nro.path == path) {
@@ -799,6 +848,19 @@ void Menu::StepPictures() {
             // from before the Libretro collection was searched, 3 is the user's choice)
             ini_putl(got.path, "art", steamgriddb::GetApiKey().empty() ? 4 : 5, App::PLAYLOG_PATH);
         }
+    }
+
+    if (m_reader.Take(got)) {
+        m_text_path = got.path;
+        m_text_answered = got.answered;
+        m_text = std::move(got.info);
+    }
+    // only for the page that is open, once the selection rests.
+    if (const auto e = Current(); e && m_info && m_rest >= 0.25f && !m_reader.IsBusy() && !(m_text_path == e->nro.path)) {
+        auto source = SourceOf(*e);
+        source.lang = i18n::GetLanguageCode().substr(0, 2);
+        source.online = m_auto_art.Get() && IsOnline();
+        m_reader.Start(ports_art::Job::Info, std::move(source));
     }
 
     // covers near the middle, from there outwards. those far away are let go.
@@ -888,9 +950,21 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     }
 
     if (touch->is_clicked) {
-        if (const auto pill = m_stats ? -1 : m_filter_pills.Hit(touch->cur.x, touch->cur.y, 8.f); pill >= 0) {
+        if (const auto pill = m_stats || m_info ? -1 : m_filter_pills.Hit(touch->cur.x, touch->cur.y, 8.f); pill >= 0) {
             PlayFocus();
             SetFilter(pill);
+            return;
+        }
+        if (m_info && touch->in_range(flow::INFO_LAUNCH_X, flow::INFO_LAUNCH_Y, flow::INFO_LAUNCH_W, flow::INFO_LAUNCH_H)) {
+            Start();
+            return;
+        }
+        if (m_info && touch->cur.y > 90 && touch->cur.y < 640) {
+            ShowInfo(false);
+            return;
+        }
+        if (!m_stats && Count() && m_info_pill.Hit(touch->cur.x, touch->cur.y, 8.f) >= 0) {
+            ShowInfo(true);
             return;
         }
         if (m_stats && touch->cur.y > 90 && touch->cur.y < 640) {
@@ -927,10 +1001,6 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
         return;
     }
 
-    if (m_stats && controller->GotDown(Button::DOWN)) {
-        ShowStats(false);
-        return;
-    }
     if (controller->GotDown(Button::LEFT)) {
         Move(-1);
         return;
@@ -1037,11 +1107,12 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     const auto white = nvgRGB(255, 255, 255);
     m_filter_pills.Draw(vg, 40.f, 98.f, 30.f, {"All"_i18n, "Games"_i18n, "Emulators"_i18n}, m_filter.Get(), white, m_accent, nvgRGB(14, 16, 22));
     if (m_fetcher.IsBusy()) {
-        gfx::drawText(vg, 1240.f, 113.f, 16.f, dark.GetColour(ThemeEntryID_TEXT_INFO), "Searching for pictures"_i18n.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        gfx::drawText(vg, 1130.f, 113.f, 16.f, dark.GetColour(ThemeEntryID_TEXT_INFO), "Searching for pictures"_i18n.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
     }
 
     if (now) {
-        const auto alpha = m_title_fade * (1.f - m_stage.LaunchProgress()) * (1.f - m_stats_fade);
+        m_info_pill.Draw(vg, 1150.f, 98.f, 30.f, {"Info"_i18n}, 0, white, m_accent, nvgRGB(14, 16, 22));
+        const auto alpha = m_title_fade * (1.f - m_stage.LaunchProgress()) * (1.f - std::max(m_stats_fade, m_info_fade));
         flow::DrawTitle(vg, now->nro.GetName(), Details(*now), now->star, m_accent, alpha);
         flow::DrawPosition(vg, m_stage.Position(), Count(), m_accent);
     } else {
@@ -1058,6 +1129,16 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
             App::RequestActiveFrame();
         }
         flow::DrawStats(vg, MakeStats(*now), now->cover.front ? now->cover.front : m_placeholder.front, m_accent, m_stats_fade);
+    }
+
+    m_info_fade = std::clamp(m_info_fade + (m_info ? dt : -dt) / 0.28f, 0.f, 1.f);
+    if (now && m_info_fade > 0.f) {
+        if (m_info_fade < 1.f || m_reader.IsBusy()) {
+            App::RequestActiveFrame();
+        }
+        const auto hero = FindHero(now->nro.path);
+        flow::DrawInfo(vg, MakeInfo(*now), hero && hero->image ? flow::Backdrop{hero->image, hero->w, hero->h, hero->blurred} : flow::Backdrop{},
+            now->cover.front ? now->cover.front : m_placeholder.front, m_accent, m_info_fade, m_stage.Time());
     }
 
     // into the dark, then the program appears.

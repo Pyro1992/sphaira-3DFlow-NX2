@@ -391,6 +391,79 @@ void DrawStats(NVGcontext* vg, const StatsCard& card, int cover, const NVGcolor&
     nvgRestore(vg);
 }
 
+void DrawInfo(NVGcontext* vg, const InfoPage& page, const Backdrop& picture, int cover, const NVGcolor& accent, float t, float time) {
+    if (t <= 0.f) return;
+    const float k = EaseOut(t);
+    const auto white = [](float a) { return nvgRGBAf(1.f, 1.f, 1.f, a); };
+    const auto text = [&](float x, float y, float size, int align, const NVGcolor& c, const std::string& str, float max_w) {
+        float b[4]{};
+        nvgTextAlign(vg, align); nvgFontSize(vg, size);
+        nvgTextBounds(vg, 0.f, 0.f, str.c_str(), nullptr, b);
+        if (max_w > 0.f && b[2] - b[0] > max_w) nvgFontSize(vg, size * max_w / (b[2] - b[0]));
+        nvgFillColor(vg, c); nvgText(vg, x, y, str.c_str(), nullptr);
+        nvgTextBounds(vg, x, y, str.c_str(), nullptr, b);
+        return b[2];
+    };
+    constexpr float TOP = 88.f, HEIGHT = 558.f;
+    nvgSave(vg);
+    nvgScissor(vg, 0.f, TOP, W, HEIGHT);
+    nvgBeginPath(vg); nvgRect(vg, 0.f, TOP, W, HEIGHT); nvgFillColor(vg, nvgRGBAf(0.030f, 0.034f, 0.050f, k)); nvgFill(vg);
+    if (picture.image > 0) DrawBackdrop(vg, picture, k, time);
+    nvgBeginPath(vg); nvgRect(vg, 0.f, TOP, W, HEIGHT);
+    nvgFillPaint(vg, nvgLinearGradient(vg, 0.f, TOP, 0.f, TOP + HEIGHT, nvgRGBAf(0.02f, 0.024f, 0.036f, 0.52f * k), nvgRGBAf(0.02f, 0.024f, 0.036f, 0.80f * k)));
+    nvgFill(vg);
+    // the picture ends softly above the floor.
+    nvgBeginPath(vg); nvgRect(vg, 0.f, 440.f, W, TOP + HEIGHT - 440.f);
+    nvgFillPaint(vg, nvgLinearGradient(vg, 0.f, 440.f, 0.f, 600.f, nvgRGBAf(0.030f, 0.034f, 0.050f, 0.f), nvgRGBAf(0.030f, 0.034f, 0.050f, k)));
+    nvgFill(vg);
+
+    nvgGlobalAlpha(vg, k);
+    nvgTranslate(vg, 0.f, (1.f - k) * 30.f);
+    constexpr float PX = 80.f, PY = 112.f, PW = 240.f, PH = 360.f;
+    nvgBeginPath(vg); nvgRect(vg, PX - 30.f, PY - 20.f, PW + 60.f, PH + 60.f);
+    nvgFillPaint(vg, nvgBoxGradient(vg, PX, PY + 8.f, PW, PH, 12.f, 28.f, nvgRGBAf(0.f, 0.f, 0.f, 0.6f), nvgRGBAf(0.f, 0.f, 0.f, 0.f))); nvgFill(vg);
+    if (cover > 0) {
+        nvgBeginPath(vg); nvgRect(vg, PX, PY, PW, PH); nvgFillPaint(vg, nvgImagePattern(vg, PX, PY, PW, PH, 0.f, cover, 1.f)); nvgFill(vg);
+    }
+
+    // the button to start it.
+    constexpr float BX = INFO_LAUNCH_X, BY = INFO_LAUNCH_Y, BW = INFO_LAUNCH_W, BH = INFO_LAUNCH_H;
+    nvgBeginPath(vg); nvgRoundedRect(vg, BX, BY, BW, BH, 12.f); nvgFillColor(vg, accent); nvgFill(vg);
+    const auto ink = 0.3f * accent.r + 0.59f * accent.g + 0.11f * accent.b > 0.5f ? nvgRGB(14, 16, 22) : nvgRGB(255, 255, 255);
+    float b[4]{};
+    nvgFontSize(vg, 24.f); nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgTextBounds(vg, 0.f, 0.f, page.launch.c_str(), nullptr, b);
+    const float lw = std::min(b[2] - b[0], BW - 70.f), lx = BX + (BW - lw - 30.f) / 2.f, ly = BY + BH / 2.f;
+    nvgBeginPath(vg); nvgMoveTo(vg, lx, ly - 10.f); nvgLineTo(vg, lx + 17.f, ly); nvgLineTo(vg, lx, ly + 10.f); nvgClosePath(vg); nvgFillColor(vg, ink); nvgFill(vg);
+    text(lx + 30.f, ly, 24.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, ink, page.launch, lw + 1.f);
+
+    constexpr float RX = PX + PW + 36.f, RW = W - 80.f - RX;
+    text(RX, 134.f, 38.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(1.f), page.name, RW);
+    text(RX, 172.f, 18.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(0.68f), page.sub, RW);
+
+    constexpr float BOX = 200.f, BOX_H = 432.f, IX = RX + 28.f, IW = RW - 56.f;
+    nvgBeginPath(vg); nvgRoundedRect(vg, RX, BOX, RW, BOX_H, 14.f);
+    nvgFillColor(vg, nvgRGBAf(0.05f + accent.r * 0.20f, 0.055f + accent.g * 0.20f, 0.075f + accent.b * 0.20f, 0.88f)); nvgFill(vg);
+    float x = IX;
+    for (const auto& fact : page.facts) {
+        if (x < IX + IW - 60.f) x = text(x, BOX + 34.f, 22.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(0.95f), fact, IX + IW - x) + 36.f;
+    }
+    // the text is a bit smaller if it is long.
+    constexpr float TY = BOX + 64.f, TH = BOX_H - 64.f - 48.f;
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+    nvgTextLineHeight(vg, 1.32f);
+    for (float size = 22.f; size >= 15.f; size -= 1.f) {
+        nvgFontSize(vg, size);
+        nvgTextBoxBounds(vg, IX, TY, IW, page.text.c_str(), nullptr, b);
+        if (b[3] - b[1] <= TH) break;
+    }
+    nvgFillColor(vg, white(0.92f)); nvgTextBox(vg, IX, TY, IW, page.text.c_str(), nullptr);
+    nvgTextLineHeight(vg, 1.f);
+    text(IX, BOX + BOX_H - 24.f, 17.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(0.62f), page.heading, IW * 0.62f);
+    text(IX + IW, BOX + BOX_H - 24.f, 14.f, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, white(0.45f), page.credit, IW * 0.36f);
+    nvgRestore(vg);
+}
+
 void DrawPosition(NVGcontext* vg, float pos, int count, const NVGcolor& accent) {
     if (count < 2) return;
     const float gap = std::min(18.f, 420.f / count), w = gap * (count - 1), x = (W - w) / 2.f, y = 626.f;

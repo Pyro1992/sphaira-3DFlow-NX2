@@ -235,6 +235,57 @@ void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
     out.answered &= boxart_answered;
 }
 
+// kept on the SD card: the language that was asked for, language, title, year
+// and heading of the article, then the text.
+auto LoadInfo(const Source& s, game_info::Info& out) -> bool {
+    std::vector<u8> data;
+    fs::FsNativeSd fs;
+    if (R_FAILED(fs.read_entire_file(ArtPath(s.path, "info"), data))) {
+        return false;
+    }
+    std::string_view rest{reinterpret_cast<const char*>(data.data()), data.size()};
+    const auto line = [&rest]() {
+        const auto end = rest.find('\n');
+        const std::string out{rest.substr(0, end)};
+        rest.remove_prefix(end == rest.npos ? rest.size() : end + 1);
+        return out;
+    };
+    if (line() != s.lang + "|" + s.name) {
+        return false;
+    }
+    out.lang = line();
+    out.title = line();
+    out.year = std::atoi(line().c_str());
+    out.heading = line();
+    out.text = rest;
+    return true;
+}
+
+void FetchInfo(const Source& s, std::stop_token stop, Loaded& out) {
+    if (LoadInfo(s, out.info)) {
+        out.answered = true;
+        return;
+    }
+    if (!s.online || s.name.empty()) {
+        return;
+    }
+    for (const auto& lang : {s.lang, std::string{"en"}}) {
+        const auto r = Get("https://" + lang + ".wikipedia.org/w/api.php?" + game_info::QUERY + curl::EscapeString(game_info::SearchText(s.name, lang, s.emulator)), {}, stop);
+        if (!Good(r)) {
+            return; // tried again next time.
+        }
+        out.info = game_info::Pick(reinterpret_cast<const char*>(r.data.data()), r.data.size(), s.name, s.emulator);
+        out.info.lang = lang;
+        if (!out.info.title.empty() || lang == "en") {
+            break;
+        }
+    }
+    out.answered = true;
+    const auto& i = out.info;
+    const auto text = s.lang + "|" + s.name + "\n" + i.lang + "\n" + i.title + "\n" + std::to_string(i.year) + "\n" + i.heading + "\n" + i.text;
+    SaveArt(s.path, "info", {reinterpret_cast<const u8*>(text.data()), text.size()});
+}
+
 } // namespace
 
 auto ArtPath(const fs::FsPath& nro, const char* what) -> fs::FsPath {
@@ -272,6 +323,7 @@ void DeleteArt(const fs::FsPath& nro) {
     fs::FsNativeSd fs;
     fs.DeleteFile(ArtPath(nro, "cover"));
     fs.DeleteFile(ArtPath(nro, "hero"));
+    fs.DeleteFile(ArtPath(nro, "info"));
 }
 
 auto HasArt(const fs::FsPath& nro, const char* what) -> bool {
@@ -348,6 +400,8 @@ void Loader::Start(Job job, Source source, bool blur_only) {
     auto work = [this, job, source = std::move(source), blur_only, stop = m_stop.get_token()]() {
         if (job == Job::Fetch) {
             Fetch(source, stop, m_result);
+        } else if (job == Job::Info) {
+            FetchInfo(source, stop, m_result);
         } else if (job == Job::Cover) {
             auto picture = LoadFile(FindFile(source.path, "cover"));
             if (picture.data.empty()) {

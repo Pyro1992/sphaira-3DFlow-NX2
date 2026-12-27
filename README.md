@@ -22,7 +22,13 @@ Based on Sphaira 1.1.6. Everything else works as in the original.
   first. Background, reflections and animations can be changed or turned off.
 
 The online search is on by default and sends the names of the marked programs to Steam (and to SteamGridDB if you
-entered a key). Covers of the Libretro collection are downloaded from GitHub. Turn it off with `Find pictures online` in the options of the tab.
+entered a key). Covers of the Libretro collection are downloaded from GitHub,
+and opening the info page searches Wikipedia. Turn it off with `Find pictures online` in the options of the tab.
+
+### Info page
+
+Press `Down` (or touch `Info`) for the year, the play time and a description of the game. The text comes from Wikipedia in
+the language of the console, or in English if there is none, and is kept on the SD card.
 
 ### Statistics
 
