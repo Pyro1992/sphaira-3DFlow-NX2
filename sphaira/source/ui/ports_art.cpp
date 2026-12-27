@@ -1,4 +1,5 @@
 #include "ui/ports_art.hpp"
+#include "ui/boxart.hpp"
 #include "ui/steamgriddb_icon.hpp"
 
 #include "defines.hpp"
@@ -22,16 +23,7 @@ constexpr const char* EXTENSIONS[] = {"png", "jpg", "jpeg"};
 constexpr size_t MAX_FILE = 16 * 1024 * 1024;
 constexpr int MAX_SIDE = 4096;
 
-// letters and digits only, for comparing names.
-auto Plain(std::string_view s) -> std::string {
-    std::string out;
-    for (const auto c : s) {
-        if (std::isalnum(static_cast<unsigned char>(c))) {
-            out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-    }
-    return out;
-}
+using boxart::Plain;
 
 auto FindFile(const fs::FsPath& nro, const char* what) -> fs::FsPath {
     fs::FsNativeSd fs;
@@ -155,6 +147,29 @@ auto FetchTo(const Source& s, const char* what, const std::string& url, std::sto
     return Good(r) && ImageGetDimensions(r.data, w, h) && SaveArt(s.path, what, r.data);
 }
 
+// the box of a console game, from the free collection of the Libretro project.
+auto FetchBoxart(const Source& s, std::stop_token stop, bool& answered) -> bool {
+    std::vector<u8> list;
+    // a name of its own, as the ui may open and close "romfs" meanwhile.
+    if (R_SUCCEEDED(romfsMountSelf("boxart"))) {
+        fs::FsStdio().read_entire_file("boxart:/games/covers.txt", list);
+        romfsUnmount("boxart");
+    }
+    if (list.empty()) {
+        log_write("[GAMES] no list of covers\n");
+        return false;
+    }
+    const auto match = boxart::Find({reinterpret_cast<const char*>(list.data()), list.size()}, s.name);
+    if (match.file.empty()) {
+        return false;
+    }
+    const auto url = "https://raw.githubusercontent.com/libretro-thumbnails/" + match.console + "/master/Named_Boxarts/" + curl::EscapeString(match.file + ".png");
+    const auto found = FetchTo(s, "cover", url, stop);
+    // the game is known, so without its picture it is tried again next time.
+    answered = found;
+    return found;
+}
+
 void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
     bool cover = HasArt(s.path, "cover"), hero = HasArt(s.path, "hero");
     if ((cover && hero) || s.name.empty()) {
@@ -183,6 +198,13 @@ void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
         }
     }
 
+    // before Steam, where a new game often has the name of an old one.
+    bool boxart_answered = true;
+    if (!cover && !s.emulator && !stop.stop_requested()) {
+        cover = FetchBoxart(s, stop, boxart_answered);
+        out.found |= cover;
+    }
+
     // Steam needs no key. only a game of the very same name, as a picture of
     // some other game is worse than none.
     if ((!cover || !hero) && !s.emulator && !stop.stop_requested()) {
@@ -200,6 +222,7 @@ void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
             }
         }
     }
+    out.answered &= boxart_answered;
 }
 
 } // namespace
@@ -257,6 +280,10 @@ auto SearchName(const std::string& name) -> std::string {
         {"2ship2harkinian", "The Legend of Zelda: Majora's Mask"},
         {"2ship", "The Legend of Zelda: Majora's Mask"},
         {"starship", "Star Fox 64"},
+        {"battleship", "Super Smash Bros."},
+        {"goldeneye", "GoldenEye 007"},
+        {"dk64", "Donkey Kong 64"},
+        {"donkeykongcountry1", "Donkey Kong Country"},
         {"spaghettikart", "Mario Kart 64"},
         {"switchwaker", "The Legend of Zelda: The Wind Waker"},
         {"yoshisisland", "Super Mario World 2: Yoshi's Island"},

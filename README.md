@@ -14,14 +14,15 @@ Based on Sphaira 1.1.6. Everything else works as in the original.
 - **Your own sorting:** open the options (`X`) of a program and set `Category` to Game or Emulator. It moves to the new
   tab and leaves the homebrew list. Set it back to Homebrew at any time. `Choose programs` marks several at once.
 - **3D view in four styles:** Cover Flow, Ring, Shelf and Stack. Press the left stick to change it.
-- **Covers and title pictures:** looked up on Steam by the name of the program, or on
-  [SteamGridDB](https://www.steamgriddb.com) with a free API key. You can also choose a picture from the SD card, or put
+- **Covers and title pictures:** no account or API key needed. Console games get their box from the free
+  [Libretro collection](https://github.com/libretro-thumbnails) (about 17,800 games), PC games their pictures from
+  Steam. For more choice, there is [SteamGridDB](https://www.steamgriddb.com) with a free API key. You can also choose a picture from the SD card, or put
   `cover.png` and `hero.png` (or `.jpg`) next to the `.nro`. Without a picture the icon of the program is shown.
 - **Filter, order and look:** all, games or emulators; sorted by last played, name, size or most played, with favourites
   first. Background, reflections and animations can be changed or turned off.
 
 The online search is on by default and sends the names of the marked programs to Steam (and to SteamGridDB if you
-entered a key). Turn it off with `Find pictures online` in the options of the tab.
+entered a key). Covers of the Libretro collection are downloaded from GitHub. Turn it off with `Find pictures online` in the options of the tab.
 
 ### Statistics
 
@@ -57,7 +58,7 @@ This needs an `ounce-devkit` with `libounce/cmake/Switch2.cmake`, plus the depen
 git clone https://github.com/Pyro1992/sphaira-3DFlow-NX2.git
 cd sphaira-3DFlow-NX2
 cmake -B build-switch2 -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DCMAKE_BUILD_TYPE=MinSizeRel
-cmake --build build-switch2 --parallel
+cmake --build build-switch2 --parallel 8
 ```
 
 Please report problems with the changes above in the issues of this fork, not to the authors of Sphaira.

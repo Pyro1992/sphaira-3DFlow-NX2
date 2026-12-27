@@ -700,7 +700,7 @@ void Menu::DisplayViewOptions() {
 
     options->Add<SidebarEntryBool>("Find pictures online"_i18n, m_auto_art.Get(), [this](bool& enable){
         m_auto_art.Set(enable);
-    }, "Searches Steam, and SteamGridDB if an API key was entered, for the names of these programs."_i18n);
+    }, "Searches the Libretro cover collection and Steam, and SteamGridDB if an API key was entered, for the names of these programs."_i18n);
 }
 
 void Menu::SetPicture(const char* what, std::span<const u8> data) {
@@ -795,8 +795,9 @@ void Menu::StepPictures() {
         if (got.found) {
             ForgetPictures(got.path);
         } else if (got.answered) {
-            // remembered, until there is a key to search better with.
-            ini_putl(got.path, "art", steamgriddb::GetApiKey().empty() ? 1 : 2, App::PLAYLOG_PATH);
+            // remembered, until there is a key to search better with. (1 and 2 are
+            // from before the Libretro collection was searched, 3 is the user's choice)
+            ini_putl(got.path, "art", steamgriddb::GetApiKey().empty() ? 4 : 5, App::PLAYLOG_PATH);
         }
     }
 
@@ -841,7 +842,7 @@ void Menu::StepPictures() {
             next->art_checked = true;
             const auto before = ini_getl(next->nro.path, "art", 0, App::PLAYLOG_PATH);
             const auto has_key = !steamgriddb::GetApiKey().empty(); // (read here, not by the thread first)
-            if (!before || (before == 1 && has_key)) {
+            if (before < 3 || (before == 4 && has_key)) {
                 m_fetcher.Start(ports_art::Job::Fetch, SourceOf(*next));
             }
         }

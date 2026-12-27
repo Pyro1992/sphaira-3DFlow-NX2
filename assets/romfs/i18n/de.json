@@ -1702,7 +1702,7 @@
   "The gentle movement of the cases and the background. Off saves battery.": "Die sanfte Bewegung der Hüllen und des Hintergrunds. Aus spart Akku.",
   "Reflections": "Spiegelungen",
   "Find pictures online": "Bilder online suchen",
-  "Searches Steam, and SteamGridDB if an API key was entered, for the names of these programs.": "Sucht bei Steam nach den Namen dieser Programme, und bei SteamGridDB, wenn ein API-Schlüssel eingetragen ist.",
+  "Searches the Libretro cover collection and Steam, and SteamGridDB if an API key was entered, for the names of these programs.": "Sucht in der Cover-Sammlung von Libretro und bei Steam nach den Namen dieser Programme, und bei SteamGridDB, wenn ein API-Schlüssel eingetragen ist.",
   "Picture saved": "Bild gespeichert",
   "Failed to save the picture": "Bild konnte nicht gespeichert werden",
   "Nothing of this kind yet": "Davon ist noch nichts da",

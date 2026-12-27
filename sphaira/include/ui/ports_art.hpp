@@ -11,7 +11,8 @@
 
 // The pictures of the "Games & Emulators" menu: a tall cover and a wide title
 // picture for each program. They are looked for next to the nro, then in
-// sphaira's own folder, and can be fetched from SteamGridDB or Steam.
+// sphaira's own folder, and can be fetched from SteamGridDB, the
+// Libretro collection or Steam.
 namespace sphaira::ui::ports_art {
 
 struct Source {
