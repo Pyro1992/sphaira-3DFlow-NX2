@@ -417,7 +417,7 @@ void Menu::UpdateActions() {
             RemoveAction(Button::B);
         }
         SetTitleSubHeading(e->nro.path);
-        SetSubHeading(std::to_string(m_index + 1) + " / " + std::to_string(Count()));
+        SetSubHeading(""); // the dots tell the place, and the buttons need the room.
     } else {
         SetAction(Button::A, Action{"Choose programs"_i18n, [this](){ PickPrograms(); }});
         m_stats = m_info = false;
@@ -426,7 +426,7 @@ void Menu::UpdateActions() {
         RemoveAction(Button::UP);
         RemoveAction(Button::B);
         SetTitleSubHeading("");
-        SetSubHeading("0 / 0");
+        SetSubHeading("");
     }
 }
 

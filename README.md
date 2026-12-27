@@ -7,6 +7,12 @@ A fork of [Sphaira](https://github.com/NaGaa95/sphaira), the homebrew menu, for 
 
 Based on Sphaira 1.1.6. Everything else works as in the original.
 
+## Installation
+
+Download `sphaira.nro` from the [releases](https://github.com/Pyro1992/sphaira-3DFlow-NX2/releases) and copy it to
+`/switch/sphaira/sphaira.nro` on the SD card. To have it open instead of the homebrew menu, also copy it to
+`/hbmenu.nro` (keep the old file as `/switch/hbmenu.nro`). It is only for the Nintendo Switch 2.
+
 ## What this fork changes
 
 ### Games & Emulators tab
@@ -53,6 +59,7 @@ of the last 14 days. Counting begins with the first start from this version.
 | `A` | Launch |
 | `X` | Options |
 | `Up` | Statistics |
+| `Down` | Info page |
 | `ZL` / `ZR` | All, games, emulators |
 | Press left stick | Change the style |
 | Press right stick | Mark as favourite |
