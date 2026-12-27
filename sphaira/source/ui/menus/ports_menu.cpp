@@ -626,7 +626,7 @@ void Menu::DisplayPictureOptions() {
                     SetPicture(what, data);
                 }
                 return true;
-            }, std::vector<std::string>{".png", ".jpg", ".jpeg"});
+            }, std::vector<std::string>{"png", "jpg", "jpeg"});
         };
     };
 
