@@ -38,6 +38,15 @@ auto GetNroEntries() -> std::span<const NroEntry>;
 void SignalChange();
 auto ScanCatalogForGroups(bool include_overrides) -> std::vector<NroEntry>;
 auto FormatVersion(const NroEntry& entry) -> std::string;
+// fills in what sphaira remembers of the programs (last launch, hidden, kind...).
+void LoadHbini(std::vector<NroEntry>& entries);
+// all programs with the above, from the homebrew menu's list if that is up to date.
+auto GetCatalog() -> std::vector<NroEntry>;
+// starts it, or offers what is needed first. true if it is being started.
+auto LaunchEntry(const NroEntry& entry) -> bool;
+// edits the name and icon in the nro.
+void CustomizeEntry(const NroEntry& entry);
+auto GenerateStarPath(const fs::FsPath& nro_path) -> fs::FsPath;
 auto IsSearchPath(const fs::FsPath& path) -> bool;
 auto AddSearchPath(const fs::FsPath& path) -> bool;
 auto RemoveSearchPath(const fs::FsPath& path) -> bool;
@@ -50,6 +59,10 @@ struct Menu final : grid::Menu {
     void Update(Controller* controller, TouchInfo* touch) override;
     void Draw(NVGcontext* vg, Theme* theme) override;
     void OnFocusGained() override;
+
+    auto IsUpToDate() const -> bool {
+        return !m_dirty && !m_entries.empty();
+    }
 
     auto GetHomebrewList() const -> const std::vector<NroEntry>& {
         return m_entries;
@@ -77,6 +90,7 @@ private:
     void FreeEntries();
     void OnLayoutChange();
     void DisplayOptions();
+    void SetKind(NroKind kind);
     void Show32BitPrograms();
     // finds the installed forwarders in a progress box, then done(rc, forwarders).
     void ScanForwarders(const std::function<void(Result, const std::vector<exefs32::Forwarder>&)>& done);

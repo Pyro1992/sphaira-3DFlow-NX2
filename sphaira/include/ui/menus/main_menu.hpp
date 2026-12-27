@@ -2,6 +2,7 @@
 
 #include "ui/widget.hpp"
 #include "ui/menus/menu_base.hpp"
+#include "ui/flow.hpp"
 #include "fs.hpp"
 #include <span>
 
@@ -63,6 +64,8 @@ struct MainMenu final : Widget {
 private:
     void OnLRPress(MenuBase* menu, Button b);
     void AddOnLRPress();
+    // straight to a menu, for the tabs at the top.
+    void SwitchTo(MenuBase* menu);
     void CheckForUpdates(bool show_result);
     auto ParseUpdateMetadata(const fs::FsPath& path) -> bool;
     void ShowUpdateInfo();
@@ -73,6 +76,7 @@ private:
     std::unique_ptr<MenuBase> m_left_menu{};
     std::unique_ptr<MenuBase> m_right_menu{};
     MenuBase* m_current_menu{};
+    flow::Pills m_tabs{};
 
     std::string m_update_url{};
     std::string m_update_version{};

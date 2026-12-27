@@ -1,0 +1,356 @@
+#include "ui/ports_art.hpp"
+#include "ui/steamgriddb_icon.hpp"
+
+#include "defines.hpp"
+#include "download.hpp"
+#include "image.hpp"
+#include "log.hpp"
+#include "nro.hpp"
+
+#include <yyjson.h>
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstring>
+#include <string_view>
+
+namespace sphaira::ui::ports_art {
+namespace {
+
+constexpr const char* ART_FOLDER = "/config/sphaira/games";
+constexpr const char* EXTENSIONS[] = {"png", "jpg", "jpeg"};
+constexpr size_t MAX_FILE = 16 * 1024 * 1024;
+constexpr int MAX_SIDE = 4096;
+
+// letters and digits only, for comparing names.
+auto Plain(std::string_view s) -> std::string {
+    std::string out;
+    for (const auto c : s) {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    return out;
+}
+
+auto FindFile(const fs::FsPath& nro, const char* what) -> fs::FsPath {
+    fs::FsNativeSd fs;
+    const std::string path = nro.toString();
+    const auto slash = path.rfind('/');
+    const auto folder = path.substr(0, slash);
+    const auto stem = path.substr(0, path.rfind('.'));
+
+    for (const auto ext : EXTENSIONS) {
+        if (const fs::FsPath file{stem + "." + what + "." + ext}; fs.FileExists(file)) {
+            return file;
+        }
+        // not in a folder that is shared by several programs.
+        if (folder != "/switch" && !folder.empty()) {
+            if (const fs::FsPath file{folder + "/" + what + "." + ext}; fs.FileExists(file)) {
+                return file;
+            }
+        }
+    }
+    if (const auto file = ArtPath(nro, what); fs.FileExists(file)) {
+        return file;
+    }
+    return {};
+}
+
+auto Decode(std::span<const u8> data) -> flow::Picture {
+    int w{}, h{};
+    if (data.empty() || !ImageGetDimensions(data, w, h) || w <= 0 || h <= 0 || w > MAX_SIDE || h > MAX_SIDE) {
+        return {};
+    }
+    auto image = ImageLoadFromMemory(data);
+    if (image.data.empty()) {
+        return {};
+    }
+    return {std::move(image.data), image.w, image.h};
+}
+
+auto LoadFile(const fs::FsPath& path) -> flow::Picture {
+    if (path.empty()) {
+        return {};
+    }
+    std::vector<u8> data;
+    fs::FsNativeSd fs;
+    if (R_FAILED(fs.read_entire_file(path, data)) || data.size() > MAX_FILE) {
+        return {};
+    }
+    return Decode(data);
+}
+
+auto LoadIcon(const Source& s) -> flow::Picture {
+    if (!s.icon_size || !s.icon_offset) {
+        return {};
+    }
+    return Decode(nro_get_icon(s.path, s.icon_size, s.icon_offset));
+}
+
+auto Get(const std::string& url, const std::string& key, std::stop_token stop) -> curl::ApiResult {
+    if (key.empty()) {
+        return curl::Api().ToMemory(curl::Url{url}, curl::StopToken{stop});
+    }
+    return curl::Api().ToMemory(curl::Url{url}, curl::Bearer{key}, curl::StopToken{stop});
+}
+
+auto Good(const curl::ApiResult& r) -> bool {
+    return r.success && r.code >= 200 && r.code < 300 && !r.data.empty();
+}
+
+struct Json {
+    explicit Json(const std::vector<u8>& data) : doc{yyjson_read(reinterpret_cast<const char*>(data.data()), data.size(), YYJSON_READ_NOFLAG)} {}
+    ~Json() { yyjson_doc_free(doc); }
+    auto Array(const char* name) const -> yyjson_val* {
+        const auto root = doc ? yyjson_doc_get_root(doc) : nullptr;
+        const auto array = root ? yyjson_obj_get(root, name) : nullptr;
+        return array && yyjson_is_arr(array) ? array : nullptr;
+    }
+    yyjson_doc* doc;
+};
+
+// the id of the entry with that very name, or of the first one.
+auto FindId(const std::vector<u8>& data, const char* list, const std::string& name, bool exact) -> s64 {
+    const Json json{data};
+    const auto array = json.Array(list);
+    if (!array) {
+        return 0;
+    }
+
+    const auto wanted = Plain(name);
+    s64 first{};
+    size_t i, count;
+    yyjson_val* e;
+    yyjson_arr_foreach(array, i, count, e) {
+        const auto id = yyjson_obj_get(e, "id");
+        const auto title = yyjson_obj_get(e, "name");
+        if (!yyjson_is_int(id) || !yyjson_is_str(title)) {
+            continue;
+        }
+        if (Plain(yyjson_get_str(title)) == wanted) {
+            return yyjson_get_sint(id);
+        }
+        if (!first) {
+            first = yyjson_get_sint(id);
+        }
+    }
+    return exact ? 0 : first;
+}
+
+auto FirstUrl(const std::vector<u8>& data) -> std::string {
+    const Json json{data};
+    const auto array = json.Array("data");
+    const auto first = array ? yyjson_arr_get_first(array) : nullptr;
+    const auto url = first ? yyjson_obj_get(first, "url") : nullptr;
+    return yyjson_is_str(url) ? yyjson_get_str(url) : "";
+}
+
+auto FetchTo(const Source& s, const char* what, const std::string& url, std::stop_token stop) -> bool {
+    if (url.empty()) {
+        return false;
+    }
+    const auto r = Get(url, {}, stop);
+    int w{}, h{};
+    return Good(r) && ImageGetDimensions(r.data, w, h) && SaveArt(s.path, what, r.data);
+}
+
+void Fetch(const Source& s, std::stop_token stop, Loaded& out) {
+    bool cover = HasArt(s.path, "cover"), hero = HasArt(s.path, "hero");
+    if ((cover && hero) || s.name.empty()) {
+        out.answered = true;
+        return;
+    }
+
+    if (const auto key = steamgriddb::GetApiKey(); !key.empty()) {
+        const std::string api = "https://www.steamgriddb.com/api/v2/";
+        const auto search = Get(api + "search/autocomplete/" + curl::EscapeString(s.name), key, stop);
+        out.answered |= Good(search);
+        if (Good(search)) {
+            if (const auto id = FindId(search.data, "data", s.name, s.emulator)) {
+                const auto game = std::to_string(id);
+                if (!cover) {
+                    const auto r = Get(api + "grids/game/" + game + "?dimensions=600x900&types=static&mimes=image/png,image/jpeg", key, stop);
+                    cover = Good(r) && FetchTo(s, "cover", FirstUrl(r.data), stop);
+                    out.found |= cover;
+                }
+                if (!hero) {
+                    const auto r = Get(api + "heroes/game/" + game + "?types=static&mimes=image/png,image/jpeg", key, stop);
+                    hero = Good(r) && FetchTo(s, "hero", FirstUrl(r.data), stop);
+                    out.found |= hero;
+                }
+            }
+        }
+    }
+
+    // Steam needs no key. only a game of the very same name, as a picture of
+    // some other game is worse than none.
+    if ((!cover || !hero) && !s.emulator && !stop.stop_requested()) {
+        const auto search = Get("https://store.steampowered.com/api/storesearch/?l=english&cc=US&term=" + curl::EscapeString(s.name), {}, stop);
+        out.answered |= Good(search);
+        if (Good(search)) {
+            if (const auto id = FindId(search.data, "items", s.name, true)) {
+                const auto base = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + std::to_string(id) + "/";
+                if (!cover) {
+                    out.found |= FetchTo(s, "cover", base + "library_600x900_2x.jpg", stop) || FetchTo(s, "cover", base + "library_600x900.jpg", stop);
+                }
+                if (!hero) {
+                    out.found |= FetchTo(s, "hero", base + "library_hero.jpg", stop);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+auto ArtPath(const fs::FsPath& nro, const char* what) -> fs::FsPath {
+    std::string name = nro.toString();
+    if (name.starts_with('/')) {
+        name.erase(0, 1);
+    }
+    if (const auto dot = name.rfind('.'); dot != std::string::npos) {
+        name.resize(dot);
+    }
+    std::ranges::replace(name, '/', '_');
+    // the end tells programs apart, their folders come first.
+    if (name.size() > 180) {
+        name.erase(0, name.size() - 180);
+    }
+    return fs::FsPath{std::string{ART_FOLDER} + "/" + name + "." + what};
+}
+
+auto SaveArt(const fs::FsPath& nro, const char* what, std::span<const u8> data) -> bool {
+    fs::FsNativeSd fs;
+    fs.CreateDirectoryRecursively(fs::FsPath{ART_FOLDER});
+    const auto path = ArtPath(nro, what);
+    // written beside it first, so that a picture is never half there.
+    const fs::FsPath temp{path.toString() + ".tmp"};
+    fs.DeleteFile(temp);
+    if (R_FAILED(fs.CreateFile(temp, data.size(), 0)) || R_FAILED(fs.write_entire_file(temp, data))) {
+        fs.DeleteFile(temp);
+        return false;
+    }
+    fs.DeleteFile(path);
+    return R_SUCCEEDED(fs.RenameFile(temp, path));
+}
+
+void DeleteArt(const fs::FsPath& nro) {
+    fs::FsNativeSd fs;
+    fs.DeleteFile(ArtPath(nro, "cover"));
+    fs.DeleteFile(ArtPath(nro, "hero"));
+}
+
+auto HasArt(const fs::FsPath& nro, const char* what) -> bool {
+    return !FindFile(nro, what).empty();
+}
+
+auto SearchName(const std::string& name) -> std::string {
+    // ports that are named differently from their game.
+    static constexpr std::pair<const char*, const char*> known[]{
+        {"dusklight", "The Legend of Zelda: Twilight Princess"},
+        {"ghostship", "Super Mario 64"},
+        {"sm64", "Super Mario 64"},
+        {"murasama", "METAL GEAR RISING: REVENGEANCE"},
+        {"shipofharkinian", "The Legend of Zelda: Ocarina of Time"},
+        {"soh", "The Legend of Zelda: Ocarina of Time"},
+        {"2ship2harkinian", "The Legend of Zelda: Majora's Mask"},
+        {"2ship", "The Legend of Zelda: Majora's Mask"},
+        {"starship", "Star Fox 64"},
+        {"spaghettikart", "Mario Kart 64"},
+        {"switchwaker", "The Legend of Zelda: The Wind Waker"},
+        {"yoshisisland", "Super Mario World 2: Yoshi's Island"},
+        {"donkeykongcountry2", "Donkey Kong Country 2: Diddy's Kong Quest"},
+        {"nfsmw", "Need for Speed: Most Wanted"},
+        {"re3", "Grand Theft Auto III"},
+        {"revc", "Grand Theft Auto: Vice City"},
+    };
+    std::vector<std::string> words;
+    for (size_t i = 0; i < name.size();) {
+        const auto end = std::min(name.find_first_of(" \t_", i), name.size());
+        if (end > i) {
+            words.emplace_back(name.substr(i, end - i));
+        }
+        i = end + 1;
+    }
+    // the console and the version at the end are not part of the name.
+    const auto extra = [&words]() {
+        const auto w = Plain(words.back());
+        const auto version = w.size() > 1 && w[0] == 'v' && std::isdigit(static_cast<unsigned char>(w[1]));
+        if (w == "nx" || w == "nx2" || w == "switch" || w == "switch2" || w == "port" || w == "native" || w.empty() || version) {
+            return true;
+        }
+        return w == "2" && words.size() > 2 && Plain(words[words.size() - 2]) == "switch";
+    };
+    while (words.size() > 1 && extra()) {
+        words.pop_back();
+    }
+    std::string out;
+    for (const auto& w : words) {
+        out += (out.empty() ? "" : " ") + w;
+    }
+    const auto plain = Plain(out);
+    for (const auto& [from, to] : known) {
+        if (plain == from) {
+            return to;
+        }
+    }
+    return out;
+}
+
+void Loader::Start(Job job, Source source, bool blur_only) {
+    Stop();
+    m_stop = {};
+    m_done = false;
+    m_result = {.job = job, .path = source.path};
+    auto work = [this, job, source = std::move(source), blur_only, stop = m_stop.get_token()]() {
+        if (job == Job::Fetch) {
+            Fetch(source, stop, m_result);
+        } else if (job == Job::Cover) {
+            auto picture = LoadFile(FindFile(source.path, "cover"));
+            if (picture.data.empty()) {
+                picture = LoadIcon(source);
+            }
+            if (!picture.data.empty()) {
+                m_result.accent = flow::Accent(picture);
+                m_result.picture = flow::MakeCover(picture);
+                m_result.reflection = flow::MakeReflection(m_result.picture);
+            }
+        } else {
+            if (!blur_only) {
+                m_result.picture = flow::Shrink(LoadFile(FindFile(source.path, "hero")), 1920, 1080);
+            }
+            if (m_result.picture.data.empty()) {
+                auto picture = LoadIcon(source);
+                if (picture.data.empty()) {
+                    picture = LoadFile(FindFile(source.path, "cover"));
+                }
+                m_result.picture = flow::MakeBlur(picture);
+                m_result.blurred = true;
+            }
+        }
+        m_done = true;
+    };
+    m_thread = std::make_unique<utils::Async>(work);
+    if (!m_thread->IsRunning()) {
+        work(); // no thread to be had: here, then.
+    }
+}
+
+auto Loader::Take(Loaded& out) -> bool {
+    if (!m_thread || !m_done) {
+        return false;
+    }
+    m_thread.reset();
+    out = std::move(m_result);
+    return true;
+}
+
+void Loader::Stop() {
+    if (m_thread) {
+        m_stop.request_stop();
+        m_thread.reset();
+    }
+}
+
+} // namespace sphaira::ui::ports_art

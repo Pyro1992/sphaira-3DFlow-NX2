@@ -153,6 +153,10 @@ void MenuBase::Update(Controller* controller, TouchInfo* touch) {
 
 void MenuBase::Draw(NVGcontext* vg, Theme* theme) {
     DrawElement(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, ThemeEntryID_BACKGROUND);
+    DrawFrame(vg, theme);
+}
+
+void MenuBase::DrawFrame(NVGcontext* vg, Theme* theme) {
     Widget::Draw(vg, theme);
 
     const auto pdata = GetPolledData();

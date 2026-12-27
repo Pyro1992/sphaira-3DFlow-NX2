@@ -47,9 +47,17 @@ struct NroData {
     NroHeader header;
 };
 
+// what the user says a program is: games and emulators have a menu of their own.
+enum class NroKind : u8 {
+    Homebrew,
+    Game,
+    Emulator,
+};
+
 struct Hbini {
     u64 timestamp{}; // timestamp of last launch
     bool hidden{};
+    NroKind kind{NroKind::Homebrew};
     CpuCoreMode core_mode{CpuCoreMode::Three};
 };
 

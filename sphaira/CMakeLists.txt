@@ -92,6 +92,7 @@ add_executable(sphaira
     source/ui/menus/filebrowser.cpp
     source/ui/menus/file_picker.cpp
     source/ui/menus/homebrew.cpp
+    source/ui/menus/ports_menu.cpp
     source/ui/menus/groups_menu.cpp
     source/ui/menus/irs_menu.cpp
     source/ui/menus/main_menu.cpp
@@ -126,6 +127,8 @@ add_executable(sphaira
     source/media/song.cpp
     source/ui/forwarder_editor.cpp
     source/ui/steamgriddb_icon.cpp
+    source/ui/flow.cpp
+    source/ui/ports_art.cpp
 
     source/app.cpp
     source/download.cpp

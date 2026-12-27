@@ -30,9 +30,16 @@ struct MenuBase : Widget {
     virtual auto GetShortTitle() const -> const char* = 0;
     virtual void Update(Controller* controller, TouchInfo* touch);
     virtual void Draw(NVGcontext* vg, Theme* theme);
+    // the header and footer only, for a menu with a background of its own.
+    void DrawFrame(NVGcontext* vg, Theme* theme);
 
     auto IsMenu() const -> bool override {
         return true;
+    }
+
+    // true if it is dark with any theme.
+    virtual auto IsDark() const -> bool {
+        return false;
     }
 
     void SetTitle(const std::string& title) {

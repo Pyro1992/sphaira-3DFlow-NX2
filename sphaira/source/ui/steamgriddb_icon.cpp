@@ -23,6 +23,7 @@ namespace {
 
 constexpr size_t ICON_BATCH_SIZE = 4;
 constexpr size_t MAX_IMAGE_DOWNLOAD_SIZE = 8 * 1024 * 1024;
+constexpr size_t MAX_PICTURE_DOWNLOAD_SIZE = 16 * 1024 * 1024;
 
 option::OptionString g_api_key{"steamgriddb", "api_key", ""};
 
@@ -41,6 +42,7 @@ struct SearchState {
     std::vector<std::string> urls;
     std::vector<std::vector<u8>> icons;
     size_t next_url_index{};
+    Kind kind{Kind::Icon};
 };
 
 auto DownloadIconBatch(ProgressBox* pbox, SearchState& state) -> Result;
@@ -59,8 +61,13 @@ public:
         );
 
         const Vec4 list_pos{55.f, 115.f, 1170.f, 510.f};
-        const Vec4 item_pos{85.f, 125.f, 200.f, 200.f};
-        m_list = std::make_unique<List>(5, 10, list_pos, item_pos, Vec2{20.f, 20.f});
+        if (m_state->kind == Kind::Cover) {
+            m_list = std::make_unique<List>(5, 10, list_pos, Vec4{105.f, 125.f, 190.f, 281.f}, Vec2{30.f, 20.f});
+        } else if (m_state->kind == Kind::Hero) {
+            m_list = std::make_unique<List>(2, 6, list_pos, Vec4{85.f, 125.f, 535.f, 182.f}, Vec2{20.f, 20.f});
+        } else {
+            m_list = std::make_unique<List>(5, 10, list_pos, Vec4{85.f, 125.f, 200.f, 200.f}, Vec2{20.f, 20.f});
+        }
         m_list->SetScrollBarPos(1240.f, 125.f, 490.f);
 
         SyncImages();
@@ -89,7 +96,7 @@ public:
 
     void Draw(NVGcontext* vg, Theme* theme) override {
         DrawElement(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, ThemeEntryID_BACKGROUND);
-        gfx::drawText(vg, 70.f, 55.f, 28.f, theme->GetColour(ThemeEntryID_TEXT), "Choose an Icon"_i18n.c_str(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        gfx::drawText(vg, 70.f, 55.f, 28.f, theme->GetColour(ThemeEntryID_TEXT), (m_state->kind == Kind::Icon ? "Choose an Icon"_i18n : "Choose a Picture"_i18n).c_str(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         const auto match_text = m_title == m_state->match_name ? m_state->match_name : m_title + "  →  " + m_state->match_name;
         gfx::drawText(vg, 1210.f, 55.f, 18.f, theme->GetColour(ThemeEntryID_TEXT_INFO), match_text.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         gfx::drawRect(vg, 30.f, 86.f, 1220.f, 1.f, theme->GetColour(ThemeEntryID_LINE));
@@ -270,9 +277,13 @@ auto DownloadIconBatch(ProgressBox* pbox, SearchState& state) -> Result {
             continue;
         }
 
-        auto icon = ConvertToForwarderIcon(result.data);
+        int w{}, h{};
+        auto icon = state.kind == Kind::Icon ? ConvertToForwarderIcon(result.data)
+            : result.data.size() <= MAX_PICTURE_DOWNLOAD_SIZE && ImageGetDimensions(result.data, w, h) ? result.data : std::vector<u8>{};
         if (!icon.empty()) {
-            pbox->SetImageDataConst(icon);
+            if (state.kind != Kind::Hero) {
+                pbox->SetImageDataConst(icon);
+            }
             state.icons.emplace_back(std::move(icon));
         }
     }
@@ -304,13 +315,20 @@ auto FetchIcons(ProgressBox* pbox, const std::string& api_key, const std::string
     pbox->SetTitle(state.match_name);
     pbox->NewTransfer("Loading available icons"_i18n);
 
-    const std::string grids_url = "https://www.steamgriddb.com/api/v2/grids/game/" + std::to_string(game_id)
-        + "?dimensions=1024x1024,512x512&types=static&mimes=image/png,image/jpeg";
-    const std::string icons_url = "https://www.steamgriddb.com/api/v2/icons/game/" + std::to_string(game_id)
-        + "?types=static&mimes=image/png,image/jpeg";
+    const std::string api = "https://www.steamgriddb.com/api/v2/";
+    const auto game = std::to_string(game_id);
+    std::vector<std::string> urls;
+    if (state.kind == Kind::Cover) {
+        urls.emplace_back(api + "grids/game/" + game + "?dimensions=600x900&types=static&mimes=image/png,image/jpeg");
+    } else if (state.kind == Kind::Hero) {
+        urls.emplace_back(api + "heroes/game/" + game + "?types=static&mimes=image/png,image/jpeg");
+    } else {
+        urls.emplace_back(api + "grids/game/" + game + "?dimensions=1024x1024,512x512&types=static&mimes=image/png,image/jpeg");
+        urls.emplace_back(api + "icons/game/" + game + "?types=static&mimes=image/png,image/jpeg");
+    }
 
     std::unordered_set<std::string> seen;
-    for (const auto& url : {grids_url, icons_url}) {
+    for (const auto& url : urls) {
         const auto result = curl::Api().ToMemory(
             curl::Url{url},
             curl::Bearer{api_key},
@@ -368,7 +386,11 @@ auto NormalizeIcon(std::span<const u8> icon) -> std::vector<u8> {
     return ConvertToForwarderIcon(icon);
 }
 
-void ShowIconPicker(const std::string& title, const IconCallback& callback) {
+auto GetApiKey() -> std::string {
+    return g_api_key.Get();
+}
+
+void ShowIconPicker(const std::string& title, const IconCallback& callback, Kind kind) {
     if (title.empty()) {
         App::Notify("Enter an App Title before searching"_i18n);
         return;
@@ -389,6 +411,7 @@ void ShowIconPicker(const std::string& title, const IconCallback& callback) {
     }
 
     auto state = std::make_shared<SearchState>();
+    state->kind = kind;
     App::Push<ProgressBox>(
         0, "Searching SteamGridDB"_i18n, title,
         [state, api_key, title](auto pbox) -> Result {

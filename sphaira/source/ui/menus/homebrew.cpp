@@ -5,6 +5,7 @@
 #include "ui/menus/homebrew.hpp"
 #include "ui/forwarder_editor.hpp"
 #include "ui/menus/filebrowser.hpp"
+#include "ui/menus/ports_menu.hpp"
 
 #include "ui/sidebar.hpp"
 #include "ui/error_box.hpp"
@@ -137,19 +138,19 @@ auto ScanNroCatalogInternal(std::vector<exefs32::Override>* overrides) -> std::v
     return entries;
 }
 
-auto GenerateStarPath(const fs::FsPath& nro_path) -> fs::FsPath {
-    fs::FsPath out{};
-    const auto dilem = std::strrchr(nro_path.s, '/');
-    std::snprintf(out, sizeof(out), "%.*s.%s.star", int(dilem - nro_path.s + 1), nro_path.s, dilem + 1);
-    return out;
-}
-
 void FreeEntry(NVGcontext* vg, NroEntry& e) {
     nvgDeleteImage(vg, e.image);
     e.image = 0;
 }
 
 } // namespace
+
+auto GenerateStarPath(const fs::FsPath& nro_path) -> fs::FsPath {
+    fs::FsPath out{};
+    const auto dilem = std::strrchr(nro_path.s, '/');
+    std::snprintf(out, sizeof(out), "%.*s.%s.star", int(dilem - nro_path.s + 1), nro_path.s, dilem + 1);
+    return out;
+}
 
 auto ScanCatalogForGroups(bool include_overrides) -> std::vector<NroEntry> {
     std::vector<exefs32::Override> overrides;
@@ -164,8 +165,125 @@ auto FormatVersion(const NroEntry& entry) -> std::string {
     return version;
 }
 
+void LoadHbini(std::vector<NroEntry>& entries) {
+    struct IniUser {
+        std::vector<NroEntry>& entires;
+        Hbini* ini{};
+        std::string last_section{};
+    } ini_user{ entries };
+
+    ini_browse([](const mTCHAR *Section, const mTCHAR *Key, const mTCHAR *Value, void *UserData) -> int {
+        auto user = static_cast<IniUser*>(UserData);
+
+        if (user->last_section != Section) {
+            user->last_section = Section;
+            user->ini = nullptr;
+
+            for (auto& e : user->entires) {
+                if (e.path == Section) {
+                    user->ini = &e.hbini;
+                    break;
+                }
+            }
+        }
+
+        if (user->ini) {
+            if (!strcmp(Key, "timestamp")) {
+                user->ini->timestamp = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "hidden")) {
+                user->ini->hidden = ini_parse_getbool(Value, false);
+            } else if (!strcmp(Key, "kind")) {
+                user->ini->kind = static_cast<NroKind>(std::clamp<long>(ini_parse_getl(Value, 0), 0, 2));
+            } else if (!strcmp(Key, "cpu_cores")) {
+                user->ini->core_mode = ini_parse_getl(Value, 3) == 4 ? CpuCoreMode::Four : CpuCoreMode::Three;
+            }
+        }
+
+        // log_write("found: %s %s %s\n", Section, Key, Value);
+        return 1;
+    }, &ini_user, App::PLAYLOG_PATH);
+}
+
+auto GetCatalog() -> std::vector<NroEntry> {
+    std::vector<NroEntry> entries;
+    if (g_menu && g_menu->IsUpToDate() && !g_change_signalled) {
+        entries = g_menu->GetHomebrewList();
+        for (auto& e : entries) {
+            e.image = 0; // the images stay with the homebrew menu.
+        }
+    } else {
+        entries = ScanNroCatalogInternal(nullptr);
+    }
+    LoadHbini(entries);
+    return entries;
+}
+
+void CustomizeEntry(const NroEntry& entry) {
+    const auto path = entry.path;
+    auto icon = nro_get_icon(path, entry.icon_size, entry.icon_offset);
+    if (icon.empty()) {
+        App::Notify("This homebrew does not contain a customizable icon"_i18n);
+        return;
+    }
+
+    forwarder::Config editor{};
+    editor.values.title = entry.GetName();
+    editor.values.icon = std::move(icon);
+    editor.icon_source = "NRO Icon"_i18n;
+    editor.steam_query = entry.GetName();
+    editor.screen_title = "Customize Homebrew"_i18n;
+    editor.title_label = "Homebrew Name"_i18n;
+    editor.submit_label = "Save Changes"_i18n;
+    editor.show_forwarder_options = false;
+    editor.on_create = [path](const forwarder::Values& values) {
+        if (R_FAILED(nro_update_info(path, values.title, values.icon))) {
+            App::Notify("Failed to save NRO information"_i18n);
+            return false;
+        }
+
+        SignalChange();
+        App::Notify("Homebrew name and icon saved successfully."_i18n);
+        return true;
+    };
+    forwarder::Show(std::move(editor));
+}
+
+auto LaunchEntry(const NroEntry& entry) -> bool {
+    const auto is_low39 = entry.xenosphere_layout == XenosphereLayout::Low39;
+    const auto launch = [path = entry.path, core_mode = entry.hbini.core_mode, is_32bit = entry.is_32bit, is_low39](){
+        const auto rc = App::CanSetCpuCores() || is_32bit || is_low39
+            ? nro_launch(path, {}, core_mode)
+            : nro_launch(path);
+        App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+    };
+    if (entry.is_32bit || is_low39) {
+        if (platform::SupportsForwarders && App::IsApplet()) {
+            const auto path = entry.path;
+            const auto name = std::string{entry.GetName()};
+            App::Push<ui::OptionBox>(
+                (entry.is_32bit
+                    ? "32-bit homebrew cannot run in Applet Mode."_i18n
+                    : "This homebrew requires Application Mode."_i18n) + "\n\n" +
+                i18n::Reorder("Install a HOME Menu forwarder for ", name) + '?',
+                "Cancel"_i18n, "Install Forwarder"_i18n, 1, [path](auto op_index){
+                    if (op_index && *op_index) {
+                        homebrew::Menu::ShowForwarderForm(path);
+                    }
+                }
+            );
+        } else {
+            offer_forwarder_update(launch);
+        }
+        return false;
+    } else {
+        launch();
+    }
+    return true;
+}
+
 void SignalChange() {
     g_change_signalled = true;
+    ports::SignalChange();
 }
 
 auto IsSearchPath(const fs::FsPath& path) -> bool {
@@ -231,34 +349,7 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
             if (m_entries_current.empty()) {
                 return;
             }
-            const auto is_low39 = GetEntry().xenosphere_layout == XenosphereLayout::Low39;
-            const auto launch = [path = GetEntry().path, core_mode = GetEntry().hbini.core_mode, is_32bit = GetEntry().is_32bit, is_low39](){
-                const auto rc = App::CanSetCpuCores() || is_32bit || is_low39
-                    ? nro_launch(path, {}, core_mode)
-                    : nro_launch(path);
-                App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
-            };
-            if (GetEntry().is_32bit || is_low39) {
-                if (platform::SupportsForwarders && App::IsApplet()) {
-                    const auto path = GetEntry().path;
-                    const auto name = std::string{GetEntry().GetName()};
-                    App::Push<ui::OptionBox>(
-                        (GetEntry().is_32bit
-                            ? "32-bit homebrew cannot run in Applet Mode."_i18n
-                            : "This homebrew requires Application Mode."_i18n) + "\n\n" +
-                        i18n::Reorder("Install a HOME Menu forwarder for ", name) + '?',
-                        "Cancel"_i18n, "Install Forwarder"_i18n, 1, [path](auto op_index){
-                            if (op_index && *op_index) {
-                                homebrew::Menu::ShowForwarderForm(path);
-                            }
-                        }
-                    );
-                } else {
-                    offer_forwarder_update(launch);
-                }
-            } else {
-                launch();
-            }
+            LaunchEntry(GetEntry());
         }}),
         std::make_pair(Button::X, Action{"Options"_i18n, [this](){
             DisplayOptions();
@@ -480,33 +571,7 @@ void Menu::InstallHomebrew() {
 }
 
 void Menu::CustomizeHomebrew() {
-    const auto path = GetEntry().path;
-    auto icon = nro_get_icon(path, GetEntry().icon_size, GetEntry().icon_offset);
-    if (icon.empty()) {
-        App::Notify("This homebrew does not contain a customizable icon"_i18n);
-        return;
-    }
-
-    forwarder::Config editor{};
-    editor.values.title = GetEntry().GetName();
-    editor.values.icon = std::move(icon);
-    editor.icon_source = "NRO Icon"_i18n;
-    editor.steam_query = GetEntry().GetName();
-    editor.screen_title = "Customize Homebrew"_i18n;
-    editor.title_label = "Homebrew Name"_i18n;
-    editor.submit_label = "Save Changes"_i18n;
-    editor.show_forwarder_options = false;
-    editor.on_create = [path](const forwarder::Values& values) {
-        if (R_FAILED(nro_update_info(path, values.title, values.icon))) {
-            App::Notify("Failed to save NRO information"_i18n);
-            return false;
-        }
-
-        SignalChange();
-        App::Notify("Homebrew name and icon saved successfully."_i18n);
-        return true;
-    };
-    forwarder::Show(std::move(editor));
+    CustomizeEntry(GetEntry());
 }
 
 void Menu::ScanHomebrew() {
@@ -524,40 +589,7 @@ void Menu::ScanHomebrew() {
     }
     StartExefs32Scan();
 
-    struct IniUser {
-        std::vector<NroEntry>& entires;
-        Hbini* ini{};
-        std::string last_section{};
-    } ini_user{ m_entries };
-
-    ini_browse([](const mTCHAR *Section, const mTCHAR *Key, const mTCHAR *Value, void *UserData) -> int {
-        auto user = static_cast<IniUser*>(UserData);
-
-        if (user->last_section != Section) {
-            user->last_section = Section;
-            user->ini = nullptr;
-
-            for (auto& e : user->entires) {
-                if (e.path == Section) {
-                    user->ini = &e.hbini;
-                    break;
-                }
-            }
-        }
-
-        if (user->ini) {
-            if (!strcmp(Key, "timestamp")) {
-                user->ini->timestamp = ini_parse_getl(Value, 0);
-            } else if (!strcmp(Key, "hidden")) {
-                user->ini->hidden = ini_parse_getbool(Value, false);
-            } else if (!strcmp(Key, "cpu_cores")) {
-                user->ini->core_mode = ini_parse_getl(Value, 3) == 4 ? CpuCoreMode::Four : CpuCoreMode::Three;
-            }
-        }
-
-        // log_write("found: %s %s %s\n", Section, Key, Value);
-        return 1;
-    }, &ini_user, App::PLAYLOG_PATH);
+    LoadHbini(m_entries);
 
     // pre-allocate the max size.
     for (auto& index : m_entries_index) {
@@ -566,6 +598,9 @@ void Menu::ScanHomebrew() {
 
     for (u32 i = 0; i < m_entries.size(); i++) {
         auto& e = m_entries[i];
+        if (e.hbini.kind != NroKind::Homebrew) {
+            continue; // these are in the "Games & Emulators" menu.
+        }
 
         m_entries_index[Filter_All].emplace_back(i);
 
@@ -1327,6 +1362,10 @@ void Menu::DisplayOptions() {
             forwarder_entry->Depends(App::GetInstallEnable, i18n::get("enable_install_info", App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
         }
 
+        options->Add<SidebarEntryArray>("Category"_i18n, ports::GetKindNames(), [this](s64& index_out){
+            SetKind(static_cast<NroKind>(index_out));
+        }, static_cast<s64>(GetEntry().hbini.kind), "Games and emulators move to their own menu and leave the homebrew list."_i18n);
+
         options->Add<SidebarEntryCallback>("Mount NRO Fs"_i18n, [this](){
             const auto rc = MountNroFs();
             App::PushErrorBox(rc, "Failed to mount NRO FileSystem"_i18n);
@@ -1334,6 +1373,7 @@ void Menu::DisplayOptions() {
 
         options->Add<SidebarEntryBool>("Hide"_i18n, GetEntry().hbini.hidden, [this](bool& v_out){
             ini_putl(GetEntry().path, "hidden", v_out, App::PLAYLOG_PATH);
+            ports::SignalChange();
             ScanHomebrew();
             App::PopToMenu();
         },  "Hides the selected homebrew.\n\n"
@@ -1375,6 +1415,22 @@ void Menu::DisplayOptions() {
                 "Files and folders created by the homebrew will still remain. "
                 "Use the FileBrowser to delete them."));
     }
+}
+
+void Menu::SetKind(NroKind kind) {
+    if (kind == GetEntry().hbini.kind) {
+        return;
+    }
+    const auto path = GetEntry().path;
+    const auto name = std::string{GetEntry().GetName()};
+    ini_putl(path, "kind", static_cast<long>(kind), App::PLAYLOG_PATH);
+    ports::SignalChange();
+    App::PopToMenu();
+    // its icon flies to the other menu, then it is taken out of this one.
+    ports::FlyAway(GetEntry().image, [name](){
+        App::Notify(i18n::Reorder("Moved to Games & Emulators: ", name));
+        SignalChange();
+    });
 }
 
 Result Menu::MountNroFs() {

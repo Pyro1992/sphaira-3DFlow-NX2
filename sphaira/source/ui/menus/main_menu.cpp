@@ -15,6 +15,7 @@
 #include "ui/menus/media_menu.hpp"
 #endif
 #include "ui/menus/homebrew.hpp"
+#include "ui/menus/ports_menu.hpp"
 #include "ui/menus/groups_menu.hpp"
 #include "ui/menus/filebrowser.hpp"
 #include "ui/menus/irs_menu.hpp"
@@ -305,6 +306,10 @@ const MiscMenuEntry MISC_MENU_ENTRIES[] = {
     { .name = "Homebrew", .title = "Homebrew", .func = MiscMenuFuncGenerator<ui::menu::homebrew::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
         "The homebrew menu.\n\n"
         "Allows you to launch, delete and mount homebrew!"},
+
+    // ("Games" are the installed titles, further below.)
+    { .name = "Ports", .title = "Games & Emulators", .func = MiscMenuFuncGenerator<ui::menu::ports::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
+        "The homebrew that you marked as a game or an emulator, with covers and title pictures." },
 
     { .name = "Appstore", .title = "Appstore", .func = MiscMenuFuncGenerator<ui::menu::appstore::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
         "Download and update apps.\n\n"
@@ -620,7 +625,8 @@ auto GetMenuMenuEntries() -> std::span<const MiscMenuEntry> {
 }
 
 MainMenu::MainMenu() {
-    CheckForUpdates(false);
+    // the update of the official release would replace this build, which has
+    // the games menu: so it is not looked for.
 
     this->SetActions(
         std::make_pair(Button::START, Action{[](){
@@ -743,18 +749,6 @@ MainMenu::MainMenu() {
             },  i18n::get("advanced_options_info",
                     "Change the advanced options. "
                     "Please view the info boxes to better understand each option."));
-
-            // Keep update controls in the main options list, directly below
-            // Advanced Options (not inside its submenu).
-            if (m_update_state == UpdateState::Update) {
-                options->Add<SidebarEntryCallback>("Update available: "_i18n + m_update_version, [this](){
-                    ShowUpdateInfo();
-                }, true, "View the changelog and install the available update."_i18n);
-            }
-
-            options->Add<SidebarEntryCallback>("Check for Updates"_i18n, [this](){
-                CheckForUpdates(true);
-            }, true, "Check for Sphaira updates and view the changelog."_i18n);
         }}
     ));
 
@@ -943,6 +937,13 @@ void MainMenu::StartUpdateInstall() {
 }
 
 void MainMenu::Update(Controller* controller, TouchInfo* touch) {
+    if (touch->is_clicked && touch->cur.y < 42) {
+        if (const auto tab = m_tabs.Hit(touch->cur.x, touch->cur.y, 10.f); tab >= 0) {
+            App::PlaySoundEffect(SoundEffect::Focus);
+            SwitchTo(tab == 0 ? m_left_menu.get() : tab == 1 ? m_centre_menu.get() : m_right_menu.get());
+            return;
+        }
+    }
     m_current_menu->Update(controller, touch);
 }
 
@@ -956,6 +957,16 @@ void MainMenu::UpdateBackground() {
 
 void MainMenu::Draw(NVGcontext* vg, Theme* theme) {
     m_current_menu->Draw(vg, theme);
+
+    const auto active = m_current_menu == m_left_menu.get() ? 0 : m_current_menu == m_centre_menu.get() ? 1 : 2;
+    // the games menu is dark with any theme.
+    const auto on_stage = m_current_menu->IsDark();
+    const auto text = on_stage ? nvgRGB(255, 255, 255) : theme->GetColour(ThemeEntryID_TEXT);
+    const auto light = text.r + text.g + text.b > 1.5f;
+    m_tabs.Draw(vg, 74.f, 8.f, 28.f, {
+        i18n::get(m_left_menu->GetShortTitle()), i18n::get(m_centre_menu->GetShortTitle()), i18n::get(m_right_menu->GetShortTitle())
+    }, active, text, text, light ? nvgRGB(20, 22, 28) : nvgRGB(255, 255, 255));
+    ports::DrawFlying(vg);
 }
 
 void MainMenu::OnFocusGained() {
@@ -977,6 +988,22 @@ void MainMenu::OnLRPress(MenuBase* menu, Button b) {
         m_current_menu = m_centre_menu.get();
     }
 
+    AddOnLRPress();
+    m_current_menu->OnFocusGained();
+
+    for (auto [button, action] : m_actions) {
+        m_current_menu->SetAction(button, action);
+    }
+}
+
+void MainMenu::SwitchTo(MenuBase* menu) {
+    if (menu == m_current_menu) {
+        return;
+    }
+    m_current_menu->OnFocusLost();
+    m_current_menu = menu;
+    RemoveAction(Button::L);
+    RemoveAction(Button::R);
     AddOnLRPress();
     m_current_menu->OnFocusGained();
 
