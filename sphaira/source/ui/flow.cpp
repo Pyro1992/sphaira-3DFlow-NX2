@@ -335,6 +335,62 @@ void DrawTitle(NVGcontext* vg, const std::string& name, const std::string& detai
     (void)accent;
 }
 
+void DrawStats(NVGcontext* vg, const StatsCard& card, int cover, const NVGcolor& accent, float t) {
+    if (t <= 0.f) return;
+    const float k = EaseOut(t);
+    constexpr float X = STATS_X, Y = STATS_Y, CW = STATS_W, CH = STATS_H;
+    const auto white = [](float a) { return nvgRGBAf(1.f, 1.f, 1.f, a); };
+    const auto text = [&](float x, float y, float size, int align, const NVGcolor& c, const std::string& str, float max_w) {
+        float b[4]{};
+        nvgTextAlign(vg, align); nvgFontSize(vg, size);
+        nvgTextBounds(vg, 0.f, 0.f, str.c_str(), nullptr, b);
+        if (max_w > 0.f && b[2] - b[0] > max_w) nvgFontSize(vg, size * max_w / (b[2] - b[0]));
+        nvgFillColor(vg, c); nvgText(vg, x, y, str.c_str(), nullptr);
+    };
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, k);
+    nvgBeginPath(vg); nvgRect(vg, 0.f, 88.f, W, 558.f); nvgFillColor(vg, nvgRGBAf(0.01f, 0.012f, 0.02f, 0.72f)); nvgFill(vg);
+    nvgTranslate(vg, 0.f, (1.f - k) * 36.f);
+    nvgBeginPath(vg); nvgRoundedRect(vg, X, Y, CW, CH, 18.f);
+    nvgFillPaint(vg, nvgLinearGradient(vg, X, Y, X + CW * 0.6f, Y + CH, nvgRGBAf(0.03f + accent.r * 0.16f, 0.035f + accent.g * 0.16f, 0.05f + accent.b * 0.16f, 0.97f), nvgRGBAf(0.045f, 0.05f, 0.07f, 0.97f)));
+    nvgFill(vg);
+    nvgStrokeWidth(vg, 1.5f); nvgStrokeColor(vg, Mix(accent, 0.45f)); nvgStroke(vg);
+
+    constexpr float PW = 200.f, PH = 300.f, PX = X + 30.f, PY = Y + 30.f;
+    if (cover > 0) {
+        nvgBeginPath(vg); nvgRect(vg, PX, PY, PW, PH); nvgFillPaint(vg, nvgImagePattern(vg, PX, PY, PW, PH, 0.f, cover, 1.f)); nvgFill(vg);
+    }
+    constexpr float RX = PX + PW + 32.f, RW = X + CW - 30.f - RX;
+    text(RX, Y + 52.f, 32.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(1.f), card.name, RW);
+    text(RX, Y + 86.f, 18.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(0.62f), card.sub, RW);
+
+    constexpr float GAP = 14.f, TW = (RW - 2.f * GAP) / 3.f, TH = 100.f;
+    for (size_t i = 0; i < card.tiles.size() && i < 6; i++) {
+        const float x = RX + (i % 3) * (TW + GAP), y = Y + 116.f + (i / 3) * (TH + GAP);
+        nvgBeginPath(vg); nvgRoundedRect(vg, x, y, TW, TH, 12.f); nvgFillColor(vg, white(0.065f)); nvgFill(vg);
+        text(x + 18.f, y + 42.f, i < 2 ? 32.f : 27.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, i < 2 ? accent : white(1.f), card.tiles[i].value, TW - 36.f);
+        text(x + 18.f, y + 76.f, 16.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(0.62f), card.tiles[i].label, TW - 36.f);
+    }
+
+    // the last days.
+    constexpr float BY = Y + 482.f, BH = 74.f, BX = PX, BW = CW - 60.f;
+    text(BX, Y + 362.f, 17.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, white(0.85f), card.chart_title, 500.f);
+    text(BX + BW, Y + 362.f, 17.f, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, white(0.62f), card.footer, 460.f);
+    float top = 1.f;
+    for (const auto& b : card.bars) top = std::max(top, b.value);
+    const float step = card.bars.empty() ? BW : BW / card.bars.size();
+    for (size_t i = 0; i < card.bars.size(); i++) {
+        const auto& b = card.bars[i];
+        const float cx = BX + step * (i + 0.5f), w = std::min(44.f, step * 0.62f);
+        const float h = b.value > 0.f ? std::max(5.f, BH * b.value / top * EaseOut(t * 1.4f - 0.03f * i)) : 3.f;
+        nvgBeginPath(vg); nvgRoundedRect(vg, cx - w / 2.f, BY - h, w, h, std::min(5.f, h / 2.f));
+        nvgFillColor(vg, b.value > 0.f ? accent : white(0.14f)); nvgFill(vg);
+        if (b.value > 0.f) text(cx, BY - h - 11.f, 14.f, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, white(0.9f), b.text, step - 4.f);
+        text(cx, BY + 18.f, 14.f, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, white(0.55f), b.label, step - 4.f);
+    }
+    nvgRestore(vg);
+}
+
 void DrawPosition(NVGcontext* vg, float pos, int count, const NVGcolor& accent) {
     if (count < 2) return;
     const float gap = std::min(18.f, 420.f / count), w = gap * (count - 1), x = (W - w) / 2.f, y = 626.f;

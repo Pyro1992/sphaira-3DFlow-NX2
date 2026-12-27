@@ -1708,5 +1708,19 @@
   "Nothing of this kind yet": "Davon ist noch nichts da",
   "Your games deserve a stage": "Deine Spiele verdienen eine Bühne",
   "Press A or touch here to choose which programs are games or emulators. They move here and leave the homebrew list.": "Drück A oder tippe hier, um auszuwählen, was ein Spiel oder Emulator ist. Es zieht hierher um und verschwindet aus der Homebrew-Liste.",
-  "Failed to delete homebrew": "Homebrew konnte nicht gelöscht werden"
+  "Failed to delete homebrew": "Homebrew konnte nicht gelöscht werden",
+  "Play time": "Spielzeit",
+  "Times started": "Mal gestartet",
+  "Most played": "Meistgespielt",
+  "Last session": "Letzte Runde",
+  "Longest session": "Längste Runde",
+  "First started": "Zum ersten Mal gestartet",
+  "The last 14 days": "Die letzten 14 Tage",
+  "All games together: ": "Alle Spiele zusammen: ",
+  "Today": "Heute",
+  "Statistics": "Statistik",
+  "Played ": "Gespielt: ",
+  "%ld s": "%ld Sek.",
+  "%ld min": "%ld Min.",
+  "%ld h %02ld min": "%ld Std. %02ld Min."
 }

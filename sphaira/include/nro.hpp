@@ -7,6 +7,7 @@
 #include <optional>
 #include "fs.hpp"
 #include "platform.hpp"
+#include "playstats.hpp"
 #include "utils/core.hpp"
 
 namespace sphaira {
@@ -58,6 +59,7 @@ struct Hbini {
     u64 timestamp{}; // timestamp of last launch
     bool hidden{};
     NroKind kind{NroKind::Homebrew};
+    playstats::Stats stats{};
     CpuCoreMode core_mode{CpuCoreMode::Three};
 };
 

@@ -190,6 +190,18 @@ void LoadHbini(std::vector<NroEntry>& entries) {
         if (user->ini) {
             if (!strcmp(Key, "timestamp")) {
                 user->ini->timestamp = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "launches")) {
+                user->ini->stats.launches = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "playtime")) {
+                user->ini->stats.seconds = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "last_session")) {
+                user->ini->stats.last = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "longest")) {
+                user->ini->stats.longest = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "first")) {
+                user->ini->stats.first = ini_parse_getl(Value, 0);
+            } else if (!strcmp(Key, "days")) {
+                user->ini->stats.days = playstats::ParseDays(Value);
             } else if (!strcmp(Key, "hidden")) {
                 user->ini->hidden = ini_parse_getbool(Value, false);
             } else if (!strcmp(Key, "kind")) {

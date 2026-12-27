@@ -18,6 +18,7 @@ enum Sort {
     Sort_LastPlayed,
     Sort_Name,
     Sort_Size,
+    Sort_PlayTime,
     Sort_MAX,
 };
 
@@ -76,6 +77,8 @@ private:
     void SetIndex(s64 index);
     void Move(int step);
     void Start();
+    void ShowStats(bool show);
+    auto MakeStats(const Entry& e) const -> flow::StatsCard;
     void SetFilter(int filter);
     void UpdateActions();
     void DisplayOptions();
@@ -121,6 +124,8 @@ private:
     float m_rest{};       // since the selection moved.
     float m_title_fade{1.f};
     float m_launch_wait{};
+    bool m_stats{};
+    float m_stats_fade{};
     u64 m_last_tick{};
 
     // images that the gpu may still be using for a few frames.

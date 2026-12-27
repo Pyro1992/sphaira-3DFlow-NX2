@@ -78,6 +78,27 @@ auto IsOnline() -> bool {
     return MenuBase::GetPolledData().ip != 0;
 }
 
+auto FormatSpan(s64 seconds) -> std::string {
+    char buf[64];
+    if (seconds < 60) {
+        std::snprintf(buf, sizeof(buf), "%ld s"_i18n.c_str(), long(seconds));
+    } else if (seconds < 3600) {
+        std::snprintf(buf, sizeof(buf), "%ld min"_i18n.c_str(), long(seconds / 60));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%ld h %02ld min"_i18n.c_str(), long(seconds / 3600), long(seconds / 60 % 60));
+    }
+    return buf;
+}
+
+auto FormatDate(s64 time, const char* format = "%d.%m.%Y") -> std::string {
+    const time_t t = time;
+    struct tm tm{};
+    localtime_r(&t, &tm);
+    char buf[32]{};
+    std::strftime(buf, sizeof(buf), format, &tm);
+    return buf;
+}
+
 void PlayFocus() {
     App::PlaySoundEffect(SoundEffect::Focus);
 }
@@ -164,6 +185,62 @@ void Menu::OnFocusGained() {
     }
 }
 
+void Menu::ShowStats(bool show) {
+    show = show && Current() && !m_stage.IsLaunching();
+    if (show != m_stats) {
+        m_stats = show;
+        PlayFocus();
+        UpdateActions();
+    }
+}
+
+auto Menu::MakeStats(const Entry& e) const -> flow::StatsCard {
+    const auto& s = e.nro.hbini.stats;
+    flow::StatsCard card;
+    card.name = e.nro.GetName();
+    card.sub = Details(e);
+
+    s64 all{};
+    int rank = 1;
+    for (const auto& other : m_entries) {
+        all += other.nro.hbini.stats.seconds;
+        rank += other.nro.hbini.stats.seconds > s.seconds;
+    }
+    const auto dash = std::string{"–"};
+    card.tiles = {
+        {FormatSpan(s.seconds), "Play time"_i18n},
+        {std::to_string(s.launches), "Times started"_i18n},
+        {s.seconds ? "#" + std::to_string(rank) : dash, "Most played"_i18n},
+        {s.launches ? FormatSpan(s.last) : dash, "Last session"_i18n},
+        {s.launches ? FormatSpan(s.longest) : dash, "Longest session"_i18n},
+        {s.first ? FormatDate(s.first) : dash, "First started"_i18n},
+    };
+    card.chart_title = "The last 14 days"_i18n;
+    card.footer = i18n::Reorder("All games together: ", FormatSpan(all));
+
+    const auto offset = playstats::UtcOffset();
+    const auto now = s64(std::time(nullptr));
+    const auto today = playstats::DayNumber(now, offset);
+    for (int i = playstats::MAX_DAYS - 1; i >= 0; i--) {
+        flow::StatsCard::Bar bar;
+        for (const auto& d : s.days) {
+            if (d.number == today - i) {
+                bar.value = d.seconds;
+            }
+        }
+        char buf[24];
+        if (bar.value >= 3600.f) {
+            std::snprintf(buf, sizeof(buf), "%.1f h", bar.value / 3600.f);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%d min", std::max(1, int(bar.value / 60.f)));
+        }
+        bar.text = buf;
+        bar.label = i ? FormatDate(now - i * 86400, "%d.%m.") : "Today"_i18n;
+        card.bars.emplace_back(std::move(bar));
+    }
+    return card;
+}
+
 void Menu::OnFocusLost() {
     MenuBase::OnFocusLost();
     if (m_stage.IsDragging()) {
@@ -240,6 +317,9 @@ void Menu::Arrange(const fs::FsPath& selected) {
         if (sort == Sort_LastPlayed && a.nro.hbini.timestamp != b.nro.hbini.timestamp) {
             return a.nro.hbini.timestamp > b.nro.hbini.timestamp;
         }
+        if (sort == Sort_PlayTime && a.nro.hbini.stats.seconds != b.nro.hbini.stats.seconds) {
+            return a.nro.hbini.stats.seconds > b.nro.hbini.stats.seconds;
+        }
         if (sort == Sort_Size && a.nro.size != b.nro.size) {
             return a.nro.size > b.nro.size;
         }
@@ -264,11 +344,20 @@ void Menu::UpdateActions() {
     if (const auto e = Current()) {
         SetAction(Button::A, Action{"Launch"_i18n, [this](){ Start(); }});
         SetAction(Button::R3, Action{e->star ? "Unstar"_i18n : "Star"_i18n, [this](){ ToggleStar(); }});
+        SetAction(Button::UP, Action{m_stats ? "Close"_i18n : "Statistics"_i18n, [this](){ ShowStats(!m_stats); }});
+        if (m_stats) {
+            SetAction(Button::B, Action{"", [this](){ ShowStats(false); }});
+        } else {
+            RemoveAction(Button::B);
+        }
         SetTitleSubHeading(e->nro.path);
         SetSubHeading(std::to_string(m_index + 1) + " / " + std::to_string(Count()));
     } else {
         SetAction(Button::A, Action{"Choose programs"_i18n, [this](){ PickPrograms(); }});
+        m_stats = false;
         RemoveAction(Button::R3);
+        RemoveAction(Button::UP);
+        RemoveAction(Button::B);
         SetTitleSubHeading("");
         SetSubHeading("0 / 0");
     }
@@ -316,6 +405,7 @@ void Menu::Start() {
         homebrew::LaunchEntry(e->nro);
         return;
     }
+    ShowStats(false);
     m_stage.MoveTo(m_index, true);
     m_stage.Launch();
     m_launch_wait = 0.f;
@@ -585,7 +675,7 @@ void Menu::DisplayViewOptions() {
         m_style.Set(index_out);
     }, std::clamp<s64>(m_style.Get(), 0, flow::Style_MAX - 1), "How the cases stand. Pressing the left stick changes it too."_i18n);
 
-    options->Add<SidebarEntryArray>("Sort"_i18n, SidebarEntryArray::Items{"Last played"_i18n, "Alphabetical"_i18n, "Size"_i18n}, [this, arrange](s64& index_out){
+    options->Add<SidebarEntryArray>("Sort"_i18n, SidebarEntryArray::Items{"Last played"_i18n, "Alphabetical"_i18n, "Size"_i18n, "Most played"_i18n}, [this, arrange](s64& index_out){
         m_sort.Set(index_out);
         arrange();
     }, std::clamp<s64>(m_sort.Get(), 0, Sort_MAX - 1));
@@ -777,11 +867,11 @@ auto Menu::Details(const Entry& e) const -> std::string {
     }
     add(buf);
 
-    if (const time_t t = e.nro.hbini.timestamp) {
-        struct tm tm{};
-        localtime_r(&t, &tm);
-        std::snprintf(buf, sizeof(buf), "%02d.%02d.%04d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
-        add(i18n::Reorder("Last played ", buf));
+    if (const auto t = e.nro.hbini.timestamp) {
+        if (const auto seconds = e.nro.hbini.stats.seconds; seconds && !m_stats) {
+            add(i18n::Reorder("Played ", FormatSpan(seconds)));
+        }
+        add(i18n::Reorder("Last played ", FormatDate(t)));
     } else {
         add("Not played yet"_i18n);
     }
@@ -797,9 +887,17 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     }
 
     if (touch->is_clicked) {
-        if (const auto pill = m_filter_pills.Hit(touch->cur.x, touch->cur.y, 8.f); pill >= 0) {
+        if (const auto pill = m_stats ? -1 : m_filter_pills.Hit(touch->cur.x, touch->cur.y, 8.f); pill >= 0) {
             PlayFocus();
             SetFilter(pill);
+            return;
+        }
+        if (m_stats && touch->cur.y > 90 && touch->cur.y < 640) {
+            ShowStats(false);
+            return;
+        }
+        if (Count() && touch->in_range(240, 520, 800, 120)) {
+            ShowStats(true);
             return;
         }
         if (touch->cur.y > 90 && touch->cur.y < 640) {
@@ -828,6 +926,10 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
         return;
     }
 
+    if (m_stats && controller->GotDown(Button::DOWN)) {
+        ShowStats(false);
+        return;
+    }
     if (controller->GotDown(Button::LEFT)) {
         Move(-1);
         return;
@@ -938,7 +1040,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     }
 
     if (now) {
-        const auto alpha = m_title_fade * (1.f - m_stage.LaunchProgress());
+        const auto alpha = m_title_fade * (1.f - m_stage.LaunchProgress()) * (1.f - m_stats_fade);
         flow::DrawTitle(vg, now->nro.GetName(), Details(*now), now->star, m_accent, alpha);
         flow::DrawPosition(vg, m_stage.Position(), Count(), m_accent);
     } else {
@@ -947,6 +1049,14 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
         gfx::drawTextBox(vg, 290.f, 345.f, 21.f, 700.f, dark.GetColour(ThemeEntryID_TEXT_INFO),
             "Press A or touch here to choose which programs are games or emulators. They move here and leave the homebrew list."_i18n.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+    }
+
+    m_stats_fade = std::clamp(m_stats_fade + (m_stats ? dt : -dt) / 0.28f, 0.f, 1.f);
+    if (now && m_stats_fade > 0.f) {
+        if (m_stats_fade < 1.f) {
+            App::RequestActiveFrame();
+        }
+        flow::DrawStats(vg, MakeStats(*now), now->cover.front ? now->cover.front : m_placeholder.front, m_accent, m_stats_fade);
     }
 
     // into the dark, then the program appears.

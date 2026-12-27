@@ -1692,5 +1692,19 @@
   "Nothing of this kind yet": "Nothing of this kind yet",
   "Your games deserve a stage": "Your games deserve a stage",
   "Press A or touch here to choose which programs are games or emulators. They move here and leave the homebrew list.": "Press A or touch here to choose which programs are games or emulators. They move here and leave the homebrew list.",
-  "Failed to delete homebrew": "Failed to delete homebrew"
+  "Failed to delete homebrew": "Failed to delete homebrew",
+  "Play time": "Play time",
+  "Times started": "Times started",
+  "Most played": "Most played",
+  "Last session": "Last session",
+  "Longest session": "Longest session",
+  "First started": "First started",
+  "The last 14 days": "The last 14 days",
+  "All games together: ": "All games together: ",
+  "Today": "Today",
+  "Statistics": "Statistics",
+  "Played ": "Played ",
+  "%ld s": "%ld s",
+  "%ld min": "%ld min",
+  "%ld h %02ld min": "%ld h %02ld min"
 }

@@ -20,6 +20,7 @@
 #include "log.hpp"
 #include "ui/nvg_util.hpp"
 #include "nro.hpp"
+#include "playstats.hpp"
 #include "nacp_compat.hpp"
 #include "evman.hpp"
 #include "owo.hpp"
@@ -666,6 +667,7 @@ void App::Loop() {
                     // update timestamp
                     ini_putl(nro_path.c_str(), "timestamp", timestamp, App::PLAYLOG_PATH);
                     log_write("updating timestamp for: %s %lu\n", nro_path.c_str(), timestamp);
+                    playstats::OnLaunch(nro_path);
 
                     // force disable pop-back to main menu.
                     __nx_applet_exit_mode = 0;
@@ -2400,6 +2402,8 @@ App::App(const char* argv0) {
         {
             SCOPED_TIMESTAMP("timestamp init");
             // ini_putl(GetExePath(), "timestamp", m_start_timestamp, App::PLAYLOG_PATH);
+            // the program that ran before this start of sphaira.
+            playstats::Settle();
         }
 
         {

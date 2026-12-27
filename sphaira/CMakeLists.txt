@@ -151,6 +151,8 @@ add_executable(sphaira
     source/web.cpp
     source/hasher.cpp
     source/i18n.cpp
+    source/playstats.cpp
+    source/playstats_console.cpp
     source/threaded_file_transfer.cpp
     source/title_info.cpp
     source/exefs32.cpp

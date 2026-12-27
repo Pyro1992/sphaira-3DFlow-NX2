@@ -57,6 +57,17 @@ private:
 
 // name and details of the chosen game below the stage.
 void DrawTitle(NVGcontext* vg, const std::string& name, const std::string& details, bool star, const NVGcolor& accent, float alpha);
+// the card with the numbers of the chosen game.
+struct StatsCard {
+    struct Tile { std::string value{}, label{}; };
+    struct Bar { float value{}; std::string label{}, text{}; }; // text: above the bar, if it is not zero.
+    std::string name{}, sub{}, chart_title{}, footer{};
+    std::vector<Tile> tiles{}; // six.
+    std::vector<Bar> bars{};
+};
+// t: from 0 to 1 as it opens. cover: made by MakeCover.
+void DrawStats(NVGcontext* vg, const StatsCard& card, int cover, const NVGcolor& accent, float t);
+inline constexpr float STATS_X = 120.f, STATS_Y = 104.f, STATS_W = 1040.f, STATS_H = 526.f;
 // where in the row the chosen one is.
 void DrawPosition(NVGcontext* vg, float pos, int count, const NVGcolor& accent);
 
