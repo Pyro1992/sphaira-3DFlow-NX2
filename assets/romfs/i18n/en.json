@@ -1714,5 +1714,12 @@
   "Played ": "Played ",
   "%ld s": "%ld s",
   "%ld min": "%ld min",
-  "%ld h %02ld min": "%ld h %02ld min"
+  "%ld h %02ld min": "%ld h %02ld min",
+  "3D View": "3D View",
+  "Shows the homebrew as cases on a stage, like the games and emulators. Off shows the list again.": "Shows the homebrew as cases on a stage, like the games and emulators. Off shows the list again.",
+  "Turn on the 3D view first.": "Turn on the 3D view first.",
+  "Case size": "Case size",
+  "Tall case": "Tall case",
+  "Icon only": "Icon only",
+  "Icon only: the cases are square and just as large as the icon, without the edge above and below it.": "Icon only: the cases are square and just as large as the icon, without the edge above and below it."
 }

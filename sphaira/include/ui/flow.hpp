@@ -24,7 +24,8 @@ struct Picture {
 
 // a case's front of COVER_W x COVER_H with round corners. a tall picture fills it,
 // any other one (an icon) stands in front of its own blur.
-auto MakeCover(const Picture& in) -> Picture;
+// square: the front is COVER_W x COVER_W and the picture fills it.
+auto MakeCover(const Picture& in, bool square = false) -> Picture;
 // what the floor shows of a cover made by MakeCover: upside down and fading out.
 auto MakeReflection(const Picture& cover) -> Picture;
 // the picture out of focus, BLUR_W x BLUR_H.
@@ -90,6 +91,7 @@ struct Stage {
     int style{Style_Coverflow};
     bool reflection{true};
     bool motion{true};
+    bool square{};                // the cases are for square covers.
 
     void SetCount(int count);
     void MoveTo(int index, bool instant = false);
@@ -119,6 +121,8 @@ private:
 
     auto Offset(int index) const -> float;
     auto PoseOf(float d) const -> Pose;
+    auto CaseW() const -> float;
+    auto CaseH() const -> float;
     void DrawCase(NVGcontext* vg, const Case& image, const Pose& p, int index, float distance);
 
     int m_count{};

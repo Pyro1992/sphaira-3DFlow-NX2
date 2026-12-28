@@ -1730,5 +1730,12 @@
   "Played ": "Gespielt: ",
   "%ld s": "%ld Sek.",
   "%ld min": "%ld Min.",
-  "%ld h %02ld min": "%ld Std. %02ld Min."
+  "%ld h %02ld min": "%ld Std. %02ld Min.",
+  "3D View": "3D-Ansicht",
+  "Shows the homebrew as cases on a stage, like the games and emulators. Off shows the list again.": "Zeigt die Homebrew-Apps als Hüllen auf einer Bühne, wie bei den Spielen und Emulatoren. Aus zeigt wieder die Liste.",
+  "Turn on the 3D view first.": "Zuerst die 3D-Ansicht einschalten.",
+  "Case size": "Hüllengröße",
+  "Tall case": "Hohe Hülle",
+  "Icon only": "Nur Icon",
+  "Icon only: the cases are square and just as large as the icon, without the edge above and below it.": "Nur Icon: Die Hüllen sind quadratisch und genau so groß wie das Icon, ohne den Rand darüber und darunter."
 }

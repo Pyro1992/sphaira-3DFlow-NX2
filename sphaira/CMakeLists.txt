@@ -128,6 +128,7 @@ add_executable(sphaira
     source/ui/forwarder_editor.cpp
     source/ui/steamgriddb_icon.cpp
     source/ui/flow.cpp
+    source/ui/flow_view.cpp
     source/ui/ports_art.cpp
 
     source/app.cpp

@@ -341,13 +341,13 @@ void Loader::Start(Job job, Source source, bool blur_only) {
         } else if (job == Job::Info) {
             FetchInfo(source, stop, m_result);
         } else if (job == Job::Cover) {
-            auto picture = LoadFile(FindFile(source.path, "cover"));
+            auto picture = source.square ? LoadIcon(source) : LoadFile(FindFile(source.path, "cover"));
             if (picture.data.empty()) {
-                picture = LoadIcon(source);
+                picture = source.square ? LoadFile(FindFile(source.path, "cover")) : LoadIcon(source);
             }
             if (!picture.data.empty()) {
                 m_result.accent = flow::Accent(picture);
-                m_result.picture = flow::MakeCover(picture);
+                m_result.picture = flow::MakeCover(picture, source.square);
                 m_result.reflection = flow::MakeReflection(m_result.picture);
             }
         } else {

@@ -25,6 +25,7 @@ struct Source {
     bool emulator{};
     std::string lang{};    // of the description.
     bool online{};         // it may be searched for.
+    bool square{};         // the cover is the icon alone.
 };
 
 enum class Job { Cover, Hero, Fetch, Info };

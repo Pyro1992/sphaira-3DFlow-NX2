@@ -47,6 +47,18 @@ of the last 14 days. Counting begins with the first start from this version.
 
 ![The statistics of a game](assets/screenshots/statistics.jpg)
 
+### 3D view for the homebrew list
+
+The homebrew list can have the same look: open its options (`X`), choose `3D View` and turn it on. It is off by default.
+`ZL` / `ZR` jump five programs, pressing the left stick changes the style. It shows the icons, or your own `cover.png`
+and `hero.png` next to the `.nro`, and does not search for anything online.
+
+`Case size` chooses between square cases, which the icon fills, and tall ones:
+
+![The homebrew list in the 3D view, icon only](assets/screenshots/homebrew_3d_icons.jpg)
+
+![The homebrew list in the 3D view, tall cases](assets/screenshots/homebrew_3d_cases.jpg)
+
 ### Other changes
 
 - Tabs at the top of the screen that switch the menus by touch.

@@ -9,6 +9,7 @@ namespace {
 
 constexpr float W = 1280.f, H = 720.f;
 constexpr float CASE_W = 216.f, CASE_H = 324.f, CASE_D = 26.f;
+constexpr float SQUARE = 256.f;     // a square case, wider as it is less tall.
 constexpr float FLOOR = 462.f;      // where the cases stand.
 constexpr float EYE = 1150.f;       // distance of the eye to the middle case.
 constexpr float EYE_Y = 250.f;      // height of the horizon.
@@ -125,14 +126,17 @@ auto Mix(const NVGcolor& c, float alpha) -> NVGcolor { auto o = c; o.a = alpha; 
 
 } // namespace
 
-auto MakeCover(const Picture& in) -> Picture {
+auto MakeCover(const Picture& in, bool square) -> Picture {
     if (in.w <= 0 || in.h <= 0) return {};
     const float aspect = float(in.w) / in.h;
-    constexpr float R = 16.f;
+    const float R = square ? 26.f : 16.f;
     constexpr float B = 2.f; // clear edge: makes the turned case's edges smooth.
     Picture out;
     float c[4];
-    if (aspect > 0.55f && aspect < 0.85f) {
+    if (square) {
+        Crop(in, 1.f, 1.f, c);
+        out = Resize(in, c[0], c[1], c[2], c[3], COVER_W, COVER_W, true);
+    } else if (aspect > 0.55f && aspect < 0.85f) {
         Crop(in, COVER_W, COVER_H, c);
         out = Resize(in, c[0], c[1], c[2], c[3], COVER_W, COVER_H, true);
     } else {
@@ -169,12 +173,12 @@ auto MakeCover(const Picture& in) -> Picture {
         }
     }
     // a thin light rim, and the round corners.
-    for (int y = 0; y < COVER_H; y++) {
+    for (int y = 0; y < out.h; y++) {
         for (int x = 0; x < COVER_W; x++) {
             auto* d = &out.data[(size_t(y) * COVER_W + x) * 4];
             const float px = x + 0.5f, py = y + 0.5f;
-            const float a = Inside(px, py, B, B, COVER_W - B, COVER_H - B, R);
-            const float rim = (a - Inside(px, py, B + 2.f, B + 2.f, COVER_W - B - 2.f, COVER_H - B - 2.f, R - 2.f)) * 0.30f;
+            const float a = Inside(px, py, B, B, COVER_W - B, out.h - B, R);
+            const float rim = (a - Inside(px, py, B + 2.f, B + 2.f, COVER_W - B - 2.f, out.h - B - 2.f, R - 2.f)) * 0.30f;
             for (int i = 0; i < 3; i++) d[i] = std::uint8_t(d[i] + (255 - d[i]) * std::max(rim, 0.f));
             d[3] = std::uint8_t(255 * a);
         }
@@ -541,6 +545,9 @@ auto Stage::IsMoving() const -> bool {
 
 auto Stage::IsNear(int index) const -> bool { return m_count && std::fabs(Offset(index)) <= REACH + 1.f; }
 
+auto Stage::CaseW() const -> float { return square ? SQUARE : CASE_W; }
+auto Stage::CaseH() const -> float { return square ? SQUARE : CASE_H; }
+
 auto Stage::PoseOf(float d) const -> Pose {
     const float s = d < 0.f ? -1.f : 1.f, a = std::fabs(d), t = Smooth(std::min(a, 1.f)), b = std::max(0.f, a - 1.f);
     Pose p;
@@ -564,6 +571,7 @@ auto Stage::PoseOf(float d) const -> Pose {
             p.shade = std::min(0.66f, 0.18f * t + 0.09f * b);
             break;
     }
+    p.x *= CaseW() / CASE_W;
     p.alpha = std::clamp(REACH + 0.5f - a, 0.f, 1.f);
     return p;
 }
@@ -578,7 +586,8 @@ void Stage::DrawCase(NVGcontext* vg, const Case& image, const Pose& p, int index
         const float k = EYE / std::max(120.f, EYE + rz);
         return {W / 2.f + rx * k, EYE_Y + (FLOOR + p.y - y - EYE_Y) * k, k};
     };
-    constexpr float hw = CASE_W / 2.f, hd = CASE_D / 2.f;
+    const float cw = CaseW(), ch = CaseH(), hw = cw / 2.f;
+    constexpr float hd = CASE_D / 2.f;
     const float light = 1.f - p.shade;
 
     // its shadow on the floor.
@@ -601,7 +610,7 @@ void Stage::DrawCase(NVGcontext* vg, const Case& image, const Pose& p, int index
             for (int i = 0; i < cols; i++) {
                 const float s0 = float(i) / cols, s1 = float(i + 1) / cols;
                 const auto at = [&](float s, float t) -> NVGvertex {
-                    const auto q = project((s - 0.5f) * CASE_W, top + (bottom - top) * t, -hd);
+                    const auto q = project((s - 0.5f) * cw, top + (bottom - top) * t, -hd);
                     return {q.x, q.y, s, t};
                 };
                 const auto a = at(s0, t0), b = at(s1, t0), d = at(s0, t1), e = at(s1, t1);
@@ -611,14 +620,14 @@ void Stage::DrawCase(NVGcontext* vg, const Case& image, const Pose& p, int index
     };
 
     if (reflection && image.reflection > 0 && !IsLaunching()) {
-        net(-CASE_H * MIRROR, 0.f);
+        net(-ch * MIRROR, 0.f);
         Triangles(vg, image.reflection, v, light, p.alpha);
     }
 
     // the side that can be seen: the plastic of the case.
     const float edge = p.yaw > 0.f ? hw : -hw;
-    const auto f0 = project(edge * 0.995f, 6.f, -hd), f1 = project(edge * 0.995f, CASE_H - 6.f, -hd);
-    const auto b0 = project(edge * 0.995f, 6.f, hd), b1 = project(edge * 0.995f, CASE_H - 6.f, hd);
+    const auto f0 = project(edge * 0.995f, 6.f, -hd), f1 = project(edge * 0.995f, ch - 6.f, -hd);
+    const auto b0 = project(edge * 0.995f, 6.f, hd), b1 = project(edge * 0.995f, ch - 6.f, hd);
     const bool side = p.yaw > 0.f ? b0.x > f0.x + 0.5f : b0.x < f0.x - 0.5f;
     if (side) {
         const auto front = nvgRGBAf(0.80f * light, 0.82f * light, 0.88f * light, p.alpha), back = nvgRGBAf(0.30f * light, 0.31f * light, 0.36f * light, p.alpha);
@@ -628,10 +637,10 @@ void Stage::DrawCase(NVGcontext* vg, const Case& image, const Pose& p, int index
         nvgFill(vg);
     }
 
-    net(0.f, CASE_H);
+    net(0.f, ch);
     Triangles(vg, image.front, v, light, p.alpha);
 
-    const auto tl = project(-hw, CASE_H, -hd), br = project(hw, 0.f, -hd), tr = project(hw, CASE_H, -hd), bl = project(-hw, 0.f, -hd);
+    const auto tl = project(-hw, ch, -hd), br = project(hw, 0.f, -hd), tr = project(hw, ch, -hd), bl = project(-hw, 0.f, -hd);
     m_drawn.push_back({index, std::min(tl.x, bl.x), std::min(tl.y, tr.y), std::max(tr.x, br.x), std::max(bl.y, br.y), distance});
 
     // a band of light that crosses the chosen one now and then.
@@ -683,7 +692,7 @@ void Stage::Draw(NVGcontext* vg, const std::function<Case(int)>& images, const N
         // the light behind the chosen one.
         if (near > 0.01f) {
             const float g = near * p.alpha * (0.55f + (motion ? 0.10f * std::sin(m_time * 1.6f) : 0.f));
-            const float w = CASE_W * 1.07f, h = CASE_H * 1.07f, x = W / 2.f + p.x - w / 2.f, y = FLOOR + p.y - h;
+            const float w = CaseW() * 1.07f, h = CaseH() * 1.07f, x = W / 2.f + p.x - w / 2.f, y = FLOOR + p.y - h;
             nvgBeginPath(vg); nvgRect(vg, x - 70.f, y - 70.f, w + 140.f, h + 140.f);
             nvgFillPaint(vg, nvgBoxGradient(vg, x - 6.f, y - 6.f, w + 12.f, h + 12.f, 22.f, 62.f, Mix(accent, g), Mix(accent, 0.f)));
             nvgFill(vg);

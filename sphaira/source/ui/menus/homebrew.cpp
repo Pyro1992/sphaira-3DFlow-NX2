@@ -358,10 +358,7 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
 
     this->SetActions(
         std::make_pair(Button::A, Action{"Launch"_i18n, [this](){
-            if (m_entries_current.empty()) {
-                return;
-            }
-            LaunchEntry(GetEntry());
+            Launch();
         }}),
         std::make_pair(Button::X, Action{"Options"_i18n, [this](){
             DisplayOptions();
@@ -376,6 +373,7 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
     }
 
     OnLayoutChange();
+    ApplyFlow();
 }
 
 Menu::~Menu() {
@@ -432,6 +430,11 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
         SortAndFindLastFile(true);
     }
 
+    if (m_flow) {
+        UpdateFlow(controller, touch);
+        return;
+    }
+
     MenuBase::Update(controller, touch);
     const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview);
     auto index = m_index;
@@ -456,6 +459,10 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     const auto show_abi_warning = platform::ShowsAbiWarning && App::GetApp()->m_show_abi_warning.Get();
     const auto abi_warning = show_abi_warning && !m_entries_current.empty() && GetEntry().HasAbiWarning();
     SetTitleWarning(abi_warning ? "ABI warning: compatibility issues"_i18n : "");
+    if (m_flow) {
+        DrawFlow(vg, theme);
+        return;
+    }
     MenuBase::Draw(vg, theme);
 
     // max images per frame, in order to not hit io / gpu too hard.
@@ -472,24 +479,9 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
         if (image_load_count < image_load_max) {
             if (!e.image && e.icon_size && e.icon_offset) {
                 image_load_count++;
-                const auto icon = nro_get_icon(e.path, e.icon_size, e.icon_offset);
-                TimeStamp ts;
-                if (!icon.empty()) {
-                    const auto image = ImageLoadIcon(icon);
-                    if (!image.data.empty()) {
-                        e.image = nvgCreateImageRGBA(vg, image.w, image.h, 0, image.data.data());
-                        if (e.image > 0) {
-                            log_write("\t[image load] time taken: %.2fs %zums\n", ts.GetSecondsD(), ts.GetMs());
-                        }
-                    }
-                }
-
-                if (e.image <= 0) {
-                    e.icon_offset = e.icon_size = 0;
-                }
+                LoadIcon(e);
             }
         }
-
 
         bool has_star = false;
         if (IsStarEnabled()) {
@@ -525,10 +517,122 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     }
 }
 
+void Menu::LoadIcon(NroEntry& e) {
+    if (e.image || !e.icon_size || !e.icon_offset) {
+        return;
+    }
+    const auto icon = nro_get_icon(e.path, e.icon_size, e.icon_offset);
+    TimeStamp ts;
+    if (!icon.empty()) {
+        const auto image = ImageLoadIcon(icon);
+        if (!image.data.empty()) {
+            e.image = nvgCreateImageRGBA(App::GetVg(), image.w, image.h, 0, image.data.data());
+            if (e.image > 0) {
+                log_write("\t[image load] time taken: %.2fs %zums\n", ts.GetSecondsD(), ts.GetMs());
+            }
+        }
+    }
+    if (e.image <= 0) {
+        e.icon_offset = e.icon_size = 0;
+    }
+}
+
+void Menu::Launch() {
+    if (m_entries_current.empty()) {
+        return;
+    }
+    const auto& e = GetEntry();
+    // these may ask something first.
+    const auto asks = e.is_32bit || e.xenosphere_layout == XenosphereLayout::Low39;
+    if (!m_flow || asks || !m_flow_motion.Get()) {
+        LaunchEntry(e);
+        return;
+    }
+    m_flow->Launch([this](){
+        return !m_entries_current.empty() && LaunchEntry(GetEntry());
+    });
+}
+
+void Menu::ApplyFlow() {
+    if (m_flow_enable.Get() == (m_flow != nullptr)) {
+        return;
+    }
+    if (m_flow_enable.Get()) {
+        m_flow = std::make_unique<flow::View>();
+        m_flow_changed = true;
+        m_flow->SetLook(m_flow_style.Get(), m_flow_background.Get(), m_flow_motion.Get(), m_flow_reflection.Get(), m_flow_square.Get());
+        m_flow->Enter();
+    } else {
+        m_flow.reset();
+    }
+    // the place in the list, and the counter that only the list shows.
+    if (!m_entries.empty()) {
+        SortAndFindLastFile();
+    }
+}
+
+void Menu::UpdateFlow(Controller* controller, TouchInfo* touch) {
+    if (controller->GotDown(Button::L3) && !m_flow->IsLaunching()) {
+        App::PlaySoundEffect(SoundEffect::Focus);
+        m_flow_style.Set((std::clamp<long>(m_flow_style.Get(), 0, flow::Style_MAX - 1) + 1) % flow::Style_MAX);
+        return;
+    }
+    // (until it is drawn again it still has the list from before)
+    if (!m_flow_changed && m_flow->Update(controller, touch, [this](s64 i) { SetIndex(i); }, [this](){ Launch(); })) {
+        return;
+    }
+    MenuBase::Update(controller, touch);
+}
+
+void Menu::DrawFlow(NVGcontext* vg, Theme* theme) {
+    if (m_flow_changed) {
+        m_flow_changed = false;
+        std::vector<flow::View::Item> items;
+        items.reserve(m_entries_current.size());
+        for (const auto i : m_entries_current) {
+            const auto& e = m_entries[i];
+            items.push_back({e.path, e.size, e.icon_size, e.icon_offset});
+        }
+        m_flow->SetItems(std::move(items), m_index);
+    }
+    m_flow->SetLook(m_flow_style.Get(), m_flow_background.Get(), m_flow_motion.Get(), m_flow_reflection.Get(), m_flow_square.Get());
+
+    flow::View::Title title;
+    if (!m_entries_current.empty()) {
+        const auto& e = GetEntry();
+        title.name = e.GetName();
+        title.star = IsStarEnabled() && e.has_star.value_or(false);
+        char size[32];
+        if (e.size >= 1024 * 1024) {
+            std::snprintf(size, sizeof(size), "%.0f MB", e.size / 1024.0 / 1024.0);
+        } else {
+            std::snprintf(size, sizeof(size), "%.0f KB", e.size / 1024.0);
+        }
+        for (const auto& text : {std::string{e.GetAuthor()}, FormatVersion(e), std::string{size}}) {
+            if (!text.empty()) {
+                title.details += (title.details.empty() ? "" : "   ·   ") + text;
+            }
+        }
+    }
+    auto dark = m_flow->Draw(vg, *theme, title);
+    DrawFrame(vg, &dark);
+    m_flow->DrawLaunch(vg);
+}
+
 void Menu::OnFocusGained() {
     MenuBase::OnFocusGained();
+    if (m_flow) {
+        m_flow->CancelLaunch();
+    }
     if (m_entries.empty()) {
         ScanHomebrew();
+    }
+}
+
+void Menu::OnFocusLost() {
+    MenuBase::OnFocusLost();
+    if (m_flow && !m_flow_changed) {
+        m_flow->EndDrag([this](s64 i) { SetIndex(i); });
     }
 }
 
@@ -538,11 +642,14 @@ void Menu::SetIndex(s64 index) {
         m_list->SetYoff(0);
         RemoveAction(Button::R3);
         SetTitleSubHeading("");
-        SetSubHeading("0 / 0");
+        SetSubHeading(m_flow ? "" : "0 / 0");
         return;
     }
 
     m_index = index;
+    if (m_flow && !m_flow_changed) {
+        m_flow->SetIndex(index);
+    }
     if (!m_index) {
         m_list->SetYoff(0);
     }
@@ -572,7 +679,8 @@ void Menu::SetIndex(s64 index) {
     // log_write("name: %s hbini.ts: %lu file.ts: %lu smaller: %s\n", e.GetName(), e.hbini.timestamp, e.timestamp.modified, e.hbini.timestamp < e.timestamp.modified ? "true" : "false");
 
     SetTitleSubHeading(GetEntry().path.toString());
-    this->SetSubHeading(std::to_string(m_index + 1) + " / " + std::to_string(m_entries_current.size()));
+    // (on the stage the dots tell the place)
+    this->SetSubHeading(m_flow ? "" : std::to_string(m_index + 1) + " / " + std::to_string(m_entries_current.size()));
 }
 
 void Menu::InstallHomebrew() {
@@ -627,6 +735,7 @@ void Menu::ScanHomebrew() {
 }
 
 void Menu::Sort() {
+    m_flow_changed = true;
     if (IsStarEnabled()) {
         fs::FsNativeSd fs;
         fs::FsPath star_path;
@@ -1247,7 +1356,49 @@ void Menu::ShowForwardersWithoutNro(const std::vector<exefs32::Forwarder>& forwa
     }
 }
 
+void Menu::DisplayFlowOptions() {
+    auto options = std::make_unique<Sidebar>("3D View"_i18n, Sidebar::Side::RIGHT);
+    ON_SCOPE_EXIT(App::Push(std::move(options)));
+
+    options->Add<SidebarEntryBool>("3D View"_i18n, m_flow_enable.Get(), [this](bool& enable){
+        m_flow_enable.Set(enable);
+        ApplyFlow();
+    }, "Shows the homebrew as cases on a stage, like the games and emulators. Off shows the list again."_i18n);
+
+    const auto is_on = [this](){ return m_flow_enable.Get(); };
+    const auto off_info = "Turn on the 3D view first."_i18n;
+
+    options->Add<SidebarEntryArray>("Style"_i18n, SidebarEntryArray::Items{"Cover Flow"_i18n, "Ring"_i18n, "Shelf"_i18n, "Stack"_i18n}, [this](s64& index_out){
+        m_flow_style.Set(index_out);
+    }, std::clamp<s64>(m_flow_style.Get(), 0, flow::Style_MAX - 1), "How the cases stand. Pressing the left stick changes it too."_i18n)->Depends(is_on, off_info);
+
+    options->Add<SidebarEntryArray>("Case size"_i18n, SidebarEntryArray::Items{"Tall case"_i18n, "Icon only"_i18n}, [this](s64& index_out){
+        m_flow_square.Set(index_out == 1);
+    }, m_flow_square.Get() ? 1 : 0, "Icon only: the cases are square and just as large as the icon, without the edge above and below it."_i18n)->Depends(is_on, off_info);
+
+    options->Add<SidebarEntryArray>("Background"_i18n, SidebarEntryArray::Items{"Title picture"_i18n, "Blurred cover"_i18n, "Dark"_i18n}, [this](s64& index_out){
+        m_flow_background.Set(index_out);
+    }, std::clamp<s64>(m_flow_background.Get(), 0, flow::ViewBackground_MAX - 1))->Depends(is_on, off_info);
+
+    options->Add<SidebarEntryBool>("Animations"_i18n, m_flow_motion.Get(), [this](bool& enable){
+        m_flow_motion.Set(enable);
+    }, "The gentle movement of the cases and the background. Off saves battery."_i18n)->Depends(is_on, off_info);
+
+    options->Add<SidebarEntryBool>("Reflections"_i18n, m_flow_reflection.Get(), [this](bool& enable){
+        m_flow_reflection.Set(enable);
+    })->Depends(is_on, off_info);
+}
+
 void Menu::DisplayOptions() {
+    if (m_flow) {
+        if (m_flow->IsLaunching()) {
+            return;
+        }
+        // the list loads the icons that the questions show, the stage does not.
+        if (!m_entries_current.empty()) {
+            LoadIcon(GetEntry());
+        }
+    }
     FinishExefs32Scan();
     auto options = std::make_unique<Sidebar>("Homebrew Options"_i18n, Sidebar::Side::RIGHT);
     ON_SCOPE_EXIT(App::Push(std::move(options)));
@@ -1295,6 +1446,10 @@ void Menu::DisplayOptions() {
             SortAndFindLastFile();
         }, "Shows all hidden homebrew."_i18n);
     });
+
+    options->Add<SidebarEntryCallback>("3D View"_i18n, [this](){
+        DisplayFlowOptions();
+    }, "Shows the homebrew as cases on a stage, like the games and emulators. Off shows the list again."_i18n);
 
     if constexpr (platform::HasAtmosphere) {
         options->Add<SidebarEntryCallback>("Forwarders without NROs"_i18n, [this](){

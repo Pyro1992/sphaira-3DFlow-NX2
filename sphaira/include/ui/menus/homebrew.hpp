@@ -2,6 +2,7 @@
 
 #include "ui/menus/grid_menu_base.hpp"
 #include "ui/list.hpp"
+#include "ui/flow_view.hpp"
 #include "nro.hpp"
 #include "fs.hpp"
 #include "option.hpp"
@@ -56,9 +57,11 @@ struct Menu final : grid::Menu {
     ~Menu();
 
     auto GetShortTitle() const -> const char* override { return "Apps"; };
+    auto IsDark() const -> bool override { return m_flow != nullptr; }
     void Update(Controller* controller, TouchInfo* touch) override;
     void Draw(NVGcontext* vg, Theme* theme) override;
     void OnFocusGained() override;
+    void OnFocusLost() override;
 
     auto IsUpToDate() const -> bool {
         return !m_dirty && !m_entries.empty();
@@ -90,6 +93,13 @@ private:
     void FreeEntries();
     void OnLayoutChange();
     void DisplayOptions();
+    void DisplayFlowOptions();
+    void LoadIcon(NroEntry& e);
+    void Launch();
+    // the three dimensional view instead of the list, if it is turned on.
+    void ApplyFlow();
+    void UpdateFlow(Controller* controller, TouchInfo* touch);
+    void DrawFlow(NVGcontext* vg, Theme* theme);
     void SetKind(NroKind kind);
     void Show32BitPrograms();
     // finds the installed forwarders in a progress box, then done(rc, forwarders).
@@ -123,11 +133,19 @@ private:
     s64 m_index{}; // where i am in the array
     std::unique_ptr<List> m_list{};
     bool m_dirty{};
+    std::unique_ptr<flow::View> m_flow{}; // only while that view is on.
+    bool m_flow_changed{};                // the list is not the one it shows.
 
     option::OptionLong m_sort{INI_SECTION, "sort", SortType::SortType_AlphabeticalStar};
     option::OptionLong m_order{INI_SECTION, "order", OrderType::OrderType_Descending};
     option::OptionLong m_layout{INI_SECTION, "layout", LayoutType::LayoutType_GridDetail};
     option::OptionBool m_show_hidden{INI_SECTION, "show_hidden", false};
+    option::OptionBool m_flow_enable{INI_SECTION, "flow", false};
+    option::OptionLong m_flow_style{INI_SECTION, "flow_style", flow::Style_Coverflow};
+    option::OptionLong m_flow_background{INI_SECTION, "flow_background", flow::ViewBackground_Hero};
+    option::OptionBool m_flow_motion{INI_SECTION, "flow_motion", true};
+    option::OptionBool m_flow_reflection{INI_SECTION, "flow_reflection", true};
+    option::OptionBool m_flow_square{INI_SECTION, "flow_square", false};
 
     std::vector<exefs32::Override> m_exefs32_found{};
     std::atomic_bool m_exefs32_done{};
