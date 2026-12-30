@@ -5,7 +5,7 @@ A fork of [Sphaira](https://github.com/NaGaa95/sphaira), the homebrew menu, for 
 
 ![The Games & Emulators tab](assets/screenshots/games_flow.jpg)
 
-Based on Sphaira 1.1.6. Everything else works as in the original.
+Based on Sphaira 1.1.7. Everything else works as in the original.
 
 ## Installation
 
