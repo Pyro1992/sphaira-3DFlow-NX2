@@ -57,7 +57,7 @@ namespace {
 constexpr const char* GITHUB_URL{"https://api.github.com/repos/Pyro1992/sphaira-3DFlow-NX2/releases/latest"};
 
 // the release tags of this fork: v<sphaira version>-3dflow.<revision>.
-constexpr u32 FORK_REVISION{2};
+constexpr u32 FORK_REVISION{1};
 
 // 0 when the tag is not one of this fork.
 auto GetForkRevision(std::string_view tag) -> u32 {
